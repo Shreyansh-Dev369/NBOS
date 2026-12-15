@@ -57,6 +57,11 @@ PERMISSION_CATALOG: tuple[PermissionSpec, ...] = (
         "Register and ingest AI knowledge sources.",
     ),
     PermissionSpec("ai.approve", "ai_assistant", "Approve sensitive AI-proposed actions."),
+    PermissionSpec(
+        "ai.usage.read",
+        "ai_assistant",
+        "Inspect tenant AI usage, cost telemetry, and quota policies.",
+    ),
 )
 
 VALID_PERMISSION_CODES: frozenset[str] = frozenset(p.code for p in PERMISSION_CATALOG)
@@ -105,6 +110,7 @@ SYSTEM_ROLE_DEFINITIONS: dict[str, dict[str, object]] = {
             "tasks.delete",
             "ai.use",
             "ai.knowledge.write",
+            "ai.usage.read",
         ),
     },
     "employee": {

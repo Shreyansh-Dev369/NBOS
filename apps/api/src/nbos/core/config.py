@@ -46,10 +46,21 @@ class Settings(BaseSettings):
     llm_provider: Literal["none", "gemini", "openai"] = "none"
     llm_api_key: str = ""
     llm_model: str = "gemini-2.5-flash"
+    llm_timeout_seconds: float = 25.0
+    llm_max_retries: int = 2
 
     embedding_provider: Literal["none", "gemini", "openai"] = "none"
     embedding_api_key: str = ""
     embedding_model: str = "text-embedding-004"
+    embedding_timeout_seconds: float = 25.0
+    embedding_max_retries: int = 2
+
+    ai_max_upload_bytes: int = 10 * 1024 * 1024
+    ai_rag_chunk_size: int = 1000
+    ai_rag_chunk_overlap: int = 180
+    ai_rag_top_k: int = 5
+    ai_rag_min_similarity: float = 0.20
+    ai_chat_rate_limit_per_minute: int = 30
 
     @field_validator("jwt_secret_key")
     @classmethod

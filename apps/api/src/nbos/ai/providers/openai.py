@@ -1,73 +1,115 @@
-"""OpenAI REST API adapter via httpx (requires explicit LLM_API_KEY)."""
+"""OpenAI REST API adapters with timeouts, retries, usage accounting, and dimension checks."""
 
 from __future__ import annotations
 
-import httpx
-
 from nbos.ai.providers.base import EmbeddingResponse, LLMResponse
+from nbos.ai.providers.http_client import post_json_with_retry
 from nbos.core.errors import AppError
 
 
 class OpenAILLMProvider:
     provider_name = "openai"
 
-    def __init__(self, *, api_key: str, model: str) -> None:
+    def __init__(
+        self,
+        *,
+        api_key: str,
+        model: str,
+        timeout_seconds: float = 25.0,
+        max_retries: int = 2,
+    ) -> None:
         self._api_key = api_key
         self.model_name = model
+        self._timeout_seconds = timeout_seconds
+        self._max_retries = max_retries
 
     async def generate(self, *, system_prompt: str, user_prompt: str) -> LLMResponse:
-        async with httpx.AsyncClient(timeout=20.0) as client:
-            resp = await client.post(
-                "https://api.openai.com/v1/chat/completions",
-                headers={"Authorization": f"Bearer {self._api_key}"},
-                json={
-                    "model": self.model_name,
-                    "messages": [
-                        {"role": "system", "content": system_prompt},
-                        {"role": "user", "content": user_prompt},
-                    ],
-                },
-            )
-        if resp.status_code >= 400:
-            raise AppError(
-                code="llm_provider_error",
-                message=f"OpenAI provider returned HTTP {resp.status_code}.",
-                status_code=502,
-            )
-        data = resp.json()
+        data = await post_json_with_retry(
+            url="https://api.openai.com/v1/chat/completions",
+            headers={"Authorization": f"Bearer {self._api_key}"},
+            payload={
+                "model": self.model_name,
+                "temperature": 0.2,
+                "messages": [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+            },
+            provider_label="OpenAI",
+            timeout_seconds=self._timeout_seconds,
+            max_retries=self._max_retries,
+            error_code_prefix="llm_provider",
+        )
         choices = data.get("choices") or []
         content = choices[0]["message"]["content"] if choices else ""
+        finish = str(choices[0].get("finish_reason", "stop")) if choices else "stop"
+        usage = data.get("usage") or {}
+        in_tok = int(usage.get("prompt_tokens") or 0)
+        out_tok = int(usage.get("completion_tokens") or 0)
+        tot_tok = int(usage.get("total_tokens") or (in_tok + out_tok))
         return LLMResponse(
             provider=self.provider_name,
             model=self.model_name,
             content=str(content).strip(),
+            finish_reason=finish,
+            input_tokens=in_tok,
+            output_tokens=out_tok,
+            total_tokens=tot_tok,
+            raw_usage=usage if isinstance(usage, dict) else None,
         )
 
 
 class OpenAIEmbeddingProvider:
     provider_name = "openai"
 
-    def __init__(self, *, api_key: str, model: str) -> None:
+    def __init__(
+        self,
+        *,
+        api_key: str,
+        model: str,
+        timeout_seconds: float = 25.0,
+        max_retries: int = 2,
+    ) -> None:
         self._api_key = api_key
         self.model_name = model
+        self._timeout_seconds = timeout_seconds
+        self._max_retries = max_retries
 
     async def embed(self, *, texts: list[str]) -> EmbeddingResponse:
-        async with httpx.AsyncClient(timeout=20.0) as client:
-            resp = await client.post(
-                "https://api.openai.com/v1/embeddings",
-                headers={"Authorization": f"Bearer {self._api_key}"},
-                json={"model": self.model_name, "input": texts},
+        if not texts:
+            return EmbeddingResponse(
+                provider=self.provider_name, model=self.model_name, vectors=[], dimension=0
             )
-        if resp.status_code >= 400:
+        data = await post_json_with_retry(
+            url="https://api.openai.com/v1/embeddings",
+            headers={"Authorization": f"Bearer {self._api_key}"},
+            payload={"model": self.model_name, "input": texts},
+            provider_label="OpenAI Embedding",
+            timeout_seconds=self._timeout_seconds,
+            max_retries=self._max_retries,
+            error_code_prefix="embedding_provider",
+        )
+        items = data.get("data", [])
+        vectors = [[float(v) for v in item["embedding"]] for item in items]
+        if len(vectors) != len(texts) or any(not v for v in vectors):
             raise AppError(
                 code="embedding_provider_error",
-                message=f"OpenAI embedding returned HTTP {resp.status_code}.",
+                message="OpenAI embedding returned incomplete vectors for batch.",
                 status_code=502,
             )
-        items = resp.json().get("data", [])
-        vectors = [[float(v) for v in item["embedding"]] for item in items]
+        dim = len(vectors[0])
+        if any(len(v) != dim for v in vectors):
+            raise AppError(
+                code="embedding_dimension_mismatch",
+                message="OpenAI embedding returned inconsistent vector dimensions in batch.",
+                status_code=502,
+            )
+        usage = data.get("usage") or {}
+        tot_tok = int(usage.get("total_tokens") or usage.get("prompt_tokens") or 0)
         return EmbeddingResponse(
             provider=self.provider_name,
             model=self.model_name,
             vectors=vectors,
+            dimension=dim,
+            total_tokens=tot_tok,
         )

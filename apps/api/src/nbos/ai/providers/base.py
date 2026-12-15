@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 
 @dataclass(frozen=True)
@@ -12,6 +12,10 @@ class LLMResponse:
     model: str
     content: str
     finish_reason: str = "stop"
+    input_tokens: int = 0
+    output_tokens: int = 0
+    total_tokens: int = 0
+    raw_usage: dict[str, Any] | None = None
 
 
 @dataclass(frozen=True)
@@ -19,6 +23,12 @@ class EmbeddingResponse:
     provider: str
     model: str
     vectors: list[list[float]]
+    dimension: int = 0
+    total_tokens: int = 0
+
+    def __post_init__(self) -> None:
+        if self.dimension == 0 and self.vectors:
+            object.__setattr__(self, "dimension", len(self.vectors[0]))
 
 
 class LLMProvider(Protocol):

@@ -106,6 +106,16 @@ class ProviderNotConfiguredError(AppError):
         )
 
 
+class QuotaExceededError(AppError):
+    def __init__(self, message: str, details: dict[str, Any] | None = None) -> None:
+        super().__init__(
+            code="ai_quota_exceeded",
+            message=message,
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            details=details or {},
+        )
+
+
 def _error_payload(
     *,
     code: str,

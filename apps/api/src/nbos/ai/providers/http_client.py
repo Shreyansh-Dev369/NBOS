@@ -1,0 +1,92 @@
+"""Shared HTTP retry, timeout, and error normalization helpers for AI adapters."""
+
+from __future__ import annotations
+
+import asyncio
+from typing import Any
+
+import httpx
+
+from nbos.core.errors import AppError
+
+_RETRYABLE_STATUS_CODES = frozenset({408, 429, 500, 502, 503, 504})
+
+
+async def post_json_with_retry(
+    *,
+    url: str,
+    headers: dict[str, str],
+    payload: dict[str, Any],
+    provider_label: str,
+    timeout_seconds: float = 25.0,
+    max_retries: int = 2,
+    error_code_prefix: str = "llm_provider",
+) -> dict[str, Any]:
+    """Send JSON POST request with bounded retries and safe error normalization."""
+    last_exc: Exception | None = None
+    attempts = max(1, max_retries + 1)
+
+    for attempt in range(attempts):
+        try:
+            async with httpx.AsyncClient(timeout=timeout_seconds) as client:
+                resp = await client.post(url, headers=headers, json=payload)
+        except httpx.TimeoutException as exc:
+            last_exc = exc
+            if attempt + 1 < attempts:
+                await asyncio.sleep(0.2 * (2**attempt))
+                continue
+            raise AppError(
+                code=f"{error_code_prefix}_timeout",
+                message=f"{provider_label} request timed out after {timeout_seconds:.1f}s.",
+                status_code=504,
+            ) from exc
+        except httpx.RequestError as exc:
+            last_exc = exc
+            if attempt + 1 < attempts:
+                await asyncio.sleep(0.2 * (2**attempt))
+                continue
+            raise AppError(
+                code=f"{error_code_prefix}_unavailable",
+                message=f"{provider_label} network error while contacting upstream API.",
+                status_code=502,
+            ) from exc
+
+        if resp.status_code in _RETRYABLE_STATUS_CODES and attempt + 1 < attempts:
+            await asyncio.sleep(0.2 * (2**attempt))
+            continue
+
+        if resp.status_code == 429:
+            raise AppError(
+                code=f"{error_code_prefix}_rate_limited",
+                message=f"{provider_label} rate limit reached upstream (HTTP 429).",
+                status_code=429,
+            )
+        if resp.status_code in {401, 403}:
+            raise AppError(
+                code=f"{error_code_prefix}_auth_failed",
+                message=(
+                    f"{provider_label} rejected configured credentials (HTTP {resp.status_code})."
+                ),
+                status_code=502,
+            )
+        if resp.status_code >= 400:
+            raise AppError(
+                code=f"{error_code_prefix}_error",
+                message=f"{provider_label} returned HTTP {resp.status_code}.",
+                status_code=502,
+            )
+
+        data = resp.json()
+        if not isinstance(data, dict):
+            raise AppError(
+                code=f"{error_code_prefix}_invalid_response",
+                message=f"{provider_label} returned non-object JSON payload.",
+                status_code=502,
+            )
+        return data
+
+    raise AppError(
+        code=f"{error_code_prefix}_error",
+        message=f"{provider_label} failed unexpectedly: {type(last_exc).__name__}.",
+        status_code=502,
+    )

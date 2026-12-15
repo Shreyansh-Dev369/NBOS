@@ -69,7 +69,7 @@ MODULE_CATALOG: tuple[ModuleSpec, ...] = (
         depends_on=(),
         default_enabled=True,
         sort_order=6,
-        status_label="foundation",
+        status_label="active",
     ),
 )
 

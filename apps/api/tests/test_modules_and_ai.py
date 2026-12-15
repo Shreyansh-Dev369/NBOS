@@ -2,14 +2,19 @@
 
 from __future__ import annotations
 
+from decimal import Decimal
+
+import httpx
 import pytest
 from httpx import AsyncClient
 from tests.conftest import register_and_create_org
 
 from nbos.ai.providers.base import LLMResponse
-from nbos.ai.registry import inspect_provider_status, resolve_llm_provider
+from nbos.ai.providers.gemini import GeminiEmbeddingProvider
+from nbos.ai.providers.openai import OpenAILLMProvider
+from nbos.ai.registry import estimate_cost_usd, inspect_provider_status, resolve_llm_provider
 from nbos.core.config import Settings
-from nbos.core.errors import ProviderNotConfiguredError
+from nbos.core.errors import AppError, ProviderNotConfiguredError
 
 
 async def test_module_dependencies_and_data_preservation(client: AsyncClient) -> None:
@@ -133,3 +138,98 @@ async def test_provider_protocol_accepts_controlled_test_double() -> None:
     res = await fake.generate(system_prompt="sys", user_prompt="ping")
     assert res.content == "echo:ping"
     assert res.provider == "test-double"
+
+
+async def test_provider_retry_timeout_secret_redaction_and_dim_validation(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls = 0
+
+    class MockResp:
+        def __init__(self, status_code: int, body: dict[str, object]) -> None:
+            self.status_code = status_code
+            self._body = body
+
+        def json(self) -> dict[str, object]:
+            return self._body
+
+    class FlakyClient:
+        def __init__(self, *args: object, **kwargs: object) -> None:
+            pass
+
+        async def __aenter__(self) -> FlakyClient:
+            return self
+
+        async def __aexit__(self, *args: object) -> None:
+            return None
+
+        async def post(self, *args: object, **kwargs: object) -> MockResp:
+            nonlocal calls
+            calls += 1
+            if calls == 1:
+                return MockResp(503, {"error": "temporary overload"})
+            return MockResp(
+                200,
+                {
+                    "choices": [
+                        {
+                            "message": {"content": "Verified reply"},
+                            "finish_reason": "stop",
+                        }
+                    ],
+                    "usage": {"prompt_tokens": 120, "completion_tokens": 30, "total_tokens": 150},
+                },
+            )
+
+    monkeypatch.setattr(httpx, "AsyncClient", FlakyClient)
+    llm = OpenAILLMProvider(api_key="sk-secret-key-never-leak", model="gpt-4o-mini", max_retries=1)
+    reply = await llm.generate(system_prompt="sys", user_prompt="hi")
+    assert calls == 2
+    assert reply.content == "Verified reply"
+    assert reply.total_tokens == 150
+
+    # Auth failure never exposes raw API key
+    class AuthFailClient(FlakyClient):
+        async def post(self, *args: object, **kwargs: object) -> MockResp:
+            return MockResp(401, {"error": "bad key"})
+
+    monkeypatch.setattr(httpx, "AsyncClient", AuthFailClient)
+    with pytest.raises(AppError) as auth_err:
+        await llm.generate(system_prompt="sys", user_prompt="hi")
+    assert auth_err.value.code == "llm_provider_auth_failed"
+    assert "sk-secret-key" not in auth_err.value.message
+
+    # Timeout normalizes cleanly to 504 llm_provider_timeout
+    class TimeoutClient(FlakyClient):
+        async def post(self, *args: object, **kwargs: object) -> MockResp:
+            raise httpx.ReadTimeout("timed out")
+
+    monkeypatch.setattr(httpx, "AsyncClient", TimeoutClient)
+    with pytest.raises(AppError) as timeout_err:
+        await llm.generate(system_prompt="sys", user_prompt="hi")
+    assert timeout_err.value.status_code == 504
+    assert timeout_err.value.code == "llm_provider_timeout"
+
+    # Embedding provider handles 768-dim and catches mismatched batch dimensions
+    emb_idx = 0
+
+    class MixedDimClient(FlakyClient):
+        async def post(self, *args: object, **kwargs: object) -> MockResp:
+            nonlocal emb_idx
+            emb_idx += 1
+            vec = [0.1] * (768 if emb_idx == 1 else 512)
+            return MockResp(200, {"embedding": {"values": vec}})
+
+    monkeypatch.setattr(httpx, "AsyncClient", MixedDimClient)
+    gem_emb = GeminiEmbeddingProvider(api_key="gem-key", model="text-embedding-004")
+    with pytest.raises(AppError) as dim_err:
+        await gem_emb.embed(texts=["a", "b"])
+    assert dim_err.value.code == "embedding_dimension_mismatch"
+
+    assert estimate_cost_usd(
+        model="gpt-4o-mini", input_tokens=1000, output_tokens=1000
+    ) == Decimal("0.000750")
+    assert (
+        estimate_cost_usd(model="custom-unknown", input_tokens=500, output_tokens=500)
+        is None
+    )
