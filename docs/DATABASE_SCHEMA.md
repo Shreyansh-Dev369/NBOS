@@ -81,6 +81,19 @@ All Phase 2 business tables carry `organization_id` (`ForeignKey("organizations.
 
 ---
 
-## 4. Dialect Note for Isolated Unit Tests
+### Migration `0007_ai_rag_and_assistant` (RAG Knowledge & Conversations)
+- `ai_knowledge_collections` — Permission-gated document collections (`uq_ai_collection_org_name`, `required_permission`).
+- `ai_knowledge_sources` extensions — `collection_id`, `filename`, `mime_type`, `file_size_bytes`, `content_sha256`, `extracted_text`, `version`, `error_message`, `embedding_provider`, `embedding_model`, `embedding_dim`, `indexed_at`.
+- `ai_knowledge_chunks` extensions — Alters `embedding` column on PostgreSQL to unconstrained `VECTOR` (`VectorCompat(None)`) supporting any embedding dimensionality (`768`, `1536`, `3072`, etc.), plus `heading`, `page_number`, `token_estimate`, `embedding_provider`, `embedding_model`, `embedding_dim`.
+- `ai_conversations` & `ai_messages` — Private per-user conversations (`ix_ai_conv_org_user`) and assistant messages with `citations_json`, `tool_calls_json`, `proposed_action_ids_json`, token counts, and latency.
 
-On PostgreSQL, `JSONBCompat` compiles to `JSONB` and `VectorCompat(1536)` compiles to `pgvector.sqlalchemy.Vector(1536)`. In isolated offline SQLite tests, they map to `JSON` strictly for schema creation compatibility; vector similarity queries and Alembic migrations require PostgreSQL + `pgvector`.
+### Migration `0008_ai_actions_and_usage` (Controlled Actions & Usage Quotas)
+- `ai_action_proposals` — Allowlisted mutation proposals (`status`: `pending|approved_executed|rejected|expired|failed`, canonical `payload_sha256`, unique `(organization_id, idempotency_key)`, `expires_at`, `execution_result_json`).
+- `ai_tenant_policies` — Per-organization daily request limit and monthly token budget (`uq_ai_policy_org`).
+- `ai_execution_records` extensions — `request_type`, `input_tokens`, `output_tokens`, `total_tokens`, `estimated_cost_usd` (`Numeric(12,6)`), and `error_code`.
+
+---
+
+## 5. Dialect Note for Isolated Unit Tests
+
+On PostgreSQL, `JSONBCompat` compiles to `JSONB` and `VectorCompat(None)` compiles to unconstrained PostgreSQL `VECTOR` (previously `Vector(1536)` in `0001`). In isolated offline SQLite tests, they map to `JSON` strictly for schema creation compatibility; native `pgvector` distance operators (`<=>`) and Alembic migrations require PostgreSQL 16 + `pgvector`.

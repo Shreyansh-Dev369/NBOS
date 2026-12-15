@@ -46,7 +46,10 @@ npm run build
 
 Playwright is configured in `apps/web/playwright.config.ts` with two specs:
 - `apps/web/e2e/foundation.spec.ts` — UI smoke check verifying landing page and registration routing against Next.js standalone/production server.
-- `apps/web/e2e/phase2-workflow.spec.ts` — Complete Section 12 end-to-end journey (register -> create org + modules -> invite employee -> CRM lead -> convert to ERP customer -> deal -> shared follow-up task -> Finance invoice -> partial payment -> Project + task completion -> Owner dashboard -> restricted Employee dashboard verification), executed in CI `e2e-full-stack` against real PostgreSQL 16 (`pgvector/pgvector:pg16`), FastAPI, and Next.js (`E2E_FULL_STACK=1`).
+- `apps/web/e2e/phase2-workflow.spec.ts` — Complete Phase 2 end-to-end business OS journey executed in CI `e2e-full-stack` against PostgreSQL 16 (`pgvector/pgvector:pg16`), FastAPI, and Next.js (`E2E_FULL_STACK=1`).
+- `apps/web/e2e/phase3-ai.spec.ts` — Phase 3 AI Assistant, Knowledge Base document upload/chunking/deletion, Action Approval queue, Usage dashboard, and cross-tenant isolation workflows (`E2E_FULL_STACK=1`).
+
+Also note the helper scripts [scripts/verify_postgres.ps1](../scripts/verify_postgres.ps1) and [scripts/verify_postgres.sh](../scripts/verify_postgres.sh) for single-command Docker PostgreSQL 16 + `pgvector` migration and Pytest runs on any host with Docker installed.
 
 To run locally after installing PostgreSQL + `pgvector` and Chromium:
 

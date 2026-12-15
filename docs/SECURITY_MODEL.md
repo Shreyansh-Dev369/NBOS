@@ -29,7 +29,11 @@ NBOS enforces security strictly on the FastAPI backend and database layers. Fron
 - **Server-Calculated Financial Integrity:** Client-supplied invoice subtotals, taxes, totals, or payment statuses are ignored/disallowed; overpayments exceeding `balance_due` and voiding paid invoices return `409 Conflict`.
 - **Idempotency & Dependency Safety:** CRM lead conversion (`convert_lead`) reuses existing conversion targets on retry; ERP tracked inventory disallows negative stock balances; Task dependency graphs block cycles before persistence.
 
-## 6. Known Limitations (Honest Scope)
+## 6. Phase 3 AI & RAG Security Architecture
+
+See [docs/AI_SECURITY_MODEL.md](docs/AI_SECURITY_MODEL.md) for full details covering indirect prompt-injection `<untrusted_data>` isolation, SQL-level RBAC and collection filtering inside vector retrieval, SHA-256 bound human-in-the-loop approvals, replay/expiry blocking, upload magic-signature verification, private conversation ownership, and tenant token/request quotas.
+
+## 7. Known Limitations (Honest Scope)
 
 - **Account Verification & Password Reset Emails:** `email_verified_at` schema column and invitation token hashing are implemented, while outbound SMTP delivery requires configuring an SMTP provider in a subsequent phase.
 - **Database Row-Level Security (RLS):** Isolation is enforced rigorously in Python (`get_tenant_context` + `TenantScopedRepository`) and verified by cross-tenant tests across every Phase 1 and Phase 2 module; PostgreSQL RLS policies can be layered on as defense-in-depth cleanly later.

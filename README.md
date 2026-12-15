@@ -1,7 +1,7 @@
 # NBOS — Narayana Business Operating Systems
 
 > **One platform. Every business. Its own operating system.**  
-> **Version:** `1.0.0-phase2` (Platform Foundation + Five Core Business Modules)
+> **Version:** `1.0.0-phase3` (Platform Foundation + Five Business Modules + AI Business Intelligence)
 
 NBOS is a modular, multi-tenant business operating system engineered to unify CRM, ERP Core, Finance, Project Management, Task Management, and governed AI inside one cohesive architecture.
 
@@ -13,22 +13,27 @@ What is **implemented and verified** in this repository today:
 
 - **Multi-Tenant Identity & Sessions:** Argon2id password hashing, short-lived signed JWT access tokens (`HS256`), opaque SHA-256-hashed rotating refresh tokens, `HttpOnly` cookies + CSRF verification (`X-NBOS-CSRF`) and Bearer header support, plus sliding-window rate limiting.
 - **Server-Enforced Tenant Isolation:** Every tenant-owned route resolves organization membership, RBAC permissions, and enabled modules on the server (`get_tenant_context`, `TenantScopedRepository`), rejecting cross-tenant access and recording immutable security audit events.
-- **Granular RBAC & Invitations:** Per-organization system roles (`owner`, `admin`, `manager`, `employee`), custom role creation against the canonical permission catalog, last-owner protection, token-based invitations, and object-level membership enforcement on Projects.
-- **Persistent Module Registry:** Per-organization enablement for `tasks`, `erp_core`, `crm`, `finance`, `projects`, and `ai_assistant` with dependency enforcement (`crm` requires `tasks` + `erp_core`; `finance` requires `erp_core`; `projects` requires `tasks`) and non-destructive data preservation when modules are disabled.
+- **Granular RBAC & Invitations:** Per-organization system roles (`owner`, `admin`, `manager`, `employee`), custom role creation against the canonical permission catalog (including `ai.use`, `ai.knowledge.write`, `ai.approve`, `ai.usage.read`), last-owner protection, token-based invitations, and object-level membership enforcement on Projects.
+- **Persistent Module Registry:** Per-organization enablement for `tasks`, `erp_core`, `crm`, `finance`, `projects`, and `ai_assistant` with dependency enforcement and non-destructive data preservation when modules are disabled.
 - **Shared Task Management (`/app/tasks`, migration `0002`):** Workspace, team, personal, overdue, and completed views, List & Kanban UI, labels, comments, blocking cycle-guarded dependencies, recurrence, and cross-module creation from CRM and Projects.
 - **ERP Core (`/app/erp`, migration `0003`):** Departments, SKU-tracked products and services, transactional stock adjustments/movements, canonical customers and vendors shared with CRM and Finance, and operational sales/purchase records.
 - **CRM (`/app/crm`, migration `0004`):** 6-stage pipeline Kanban, leads, transactional idempotent lead conversion into canonical `ERPCustomer` + `CRMCompany` + `CRMContact`, deals, customer interactions, analytics, and shared follow-up tasks.
 - **Finance (`/app/finance`, migration `0005`):** `Decimal(14,2)` ledger transactions, categories, server-computed multi-line customer invoices (`INV-0001+`), partial payments with overpayment rejection, void guard, CSV export, and `%PDF-1.4` invoice download.
 - **Project Management (`/app/projects`, migration `0006`):** Object-level project member RBAC (`lead`/`contributor`/`viewer`), milestones, shared project tasks, server-derived progress percentages, comments, and activity history.
 - **Role-Aware Cross-Module Dashboard (`/app` & `/dashboard/summary`):** Real database aggregates gated by both module enablement and RBAC permissions with optional date-range filters.
-- **Governance & AI Foundation:** Append-only `audit_events`, permission-filtered `notifications`, honest `integration_configs`, and provider-independent AI adapter registry (`Gemini`, `OpenAI`, `Unconfigured`) plus tenant-scoped `ai_knowledge_sources` / `ai_knowledge_chunks` (`pgvector`) schemas.
-- **Infrastructure & CI:** PostgreSQL 16 + `pgvector` Docker Compose configuration, Alembic migrations (`0001`–`0006`), and GitHub Actions CI covering Ruff, Mypy, PostgreSQL + `pgvector` Pytest suites, ESLint, TypeScript strict, Vitest, Next.js production build, and full-stack Playwright E2E workflows.
+- **AI Business Intelligence Layer (`/app/ai*`, migrations `0007`–`0008`):**
+  - Provider-independent `Gemini`, `OpenAI`, and fail-closed `Unconfigured` adapters with timeouts, exponential backoff retries, usage token tracking, and secret redaction.
+  - Permission-aware RAG pipeline supporting `.pdf`, `.docx`, `.md`, and `.txt` upload with magic-byte validation, structure-aware chunking, flexible PostgreSQL `pgvector` similarity search, collections, idempotent reprocessing, and immediate deletion purging.
+  - Private persistent AI Business Assistant (`/app/ai`) with Server-Sent Events streaming, read-only CRM/ERP/Finance/Tasks/Projects/Dashboard tools, indirect prompt-injection boundaries, and verifiable citations.
+  - Approval-gated AI action workflow (`/app/ai/actions`) with SHA-256 payload integrity binding, 24h expiry, replay guard, and audit logging.
+  - Tenant usage telemetry & quota policies (`/app/ai/usage`).
+- **Infrastructure & CI:** PostgreSQL 16 + `pgvector` Docker Compose (`infra/docker-compose.yml`), Alembic migrations (`0001`–`0008`), `scripts/verify_postgres.{ps1,sh}`, and GitHub Actions CI (`ci.yml`).
 
-What is **not yet implemented** (staged for Phases 3–4):
+What is **not yet implemented** (staged for Phase 4 / future extensions):
 
-- Full RAG document ingestion pipeline, vector similarity query endpoints, and AI tool-approval execution workflows.
-- Trained and validated ML models (lead conversion, sales forecasting, anomaly detection).
+- Trained and validated ML models (lead conversion scoring, sales forecasting, anomaly detection).
 - Live external OAuth/SMTP/MCP integration syncs (connectors currently show `"disconnected"` honestly until credentials and adapters are implemented).
+- Optical character recognition (OCR) for image-only scanned PDFs (returns clear diagnostic error rather than corrupt indexing).
 - Statutory tax/compliance accounting & multi-warehouse WMS (NBOS ERP Core and Finance provide foundational operational tracking only).
 
 ---

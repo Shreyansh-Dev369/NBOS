@@ -36,7 +36,7 @@ Error format: `{ "error": { "code": string, "message": string, "details"?: any, 
 | `GET` | `/api/v1/organizations/{org_id}/audit-events` | `audit.read` | Paginated immutable audit log |
 | `GET` / `POST` | `/api/v1/organizations/{org_id}/notifications[/{id}/read]` | `notifications.read` | List or mark personal tenant notifications read |
 | `GET` | `/api/v1/organizations/{org_id}/integrations` | `integrations.read` | Honest connector state (`disconnected` unless configured) |
-| `GET` / `POST` | `/api/v1/organizations/{org_id}/ai/*` | `ai_assistant` + `ai.use` / `ai.knowledge.write` | Provider status (`none` when unconfigured), knowledge source registration, execution log |
+| `GET` / `POST` / `DELETE` | `/api/v1/organizations/{org_id}/ai/*` | `ai_assistant` + `ai.*` | Complete Phase 3 AI Intelligence APIs — see [AI_API_REFERENCE.md](AI_API_REFERENCE.md) |
 
 ---
 

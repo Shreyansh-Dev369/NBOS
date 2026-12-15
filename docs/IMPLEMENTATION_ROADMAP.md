@@ -17,11 +17,13 @@
 4. [x] **Finance (migration `0005`):** `Decimal` income/expense ledger, categories, server-calculated multi-line customer invoices (`INV-XXXX`), partial payments with overpayment guard, void protection, date-range summaries, CSV export, and pure-Python `%PDF-1.4` download.
 5. [x] **Project Management (migration `0006`):** Projects, object-level member roles (`lead`, `contributor`, `viewer`), milestones, deadlines, server-derived progress calculations driven by shared Tasks, and role-aware cross-module executive dashboard (`/dashboard/summary`).
 
-## Phase 3 — AI Intelligence, RAG & MCP Gateways
+## Phase 3 — AI Business Intelligence, RAG & Controlled Actions (Complete in Repo)
 
-1. **Document Ingestion & Hybrid RAG:** Text extraction, chunking, embedding generation via `EmbeddingProvider`, PostgreSQL `pgvector` similarity search filtered strictly by `organization_id` + `required_permission`.
-2. **AI Business Assistant & Controlled Workflows:** Tool proposals validated against RBAC, human-in-the-loop approval queue for sensitive mutations, complete `ai_execution_records` auditability.
-3. **MCP Connectors:** Authentic OAuth/API-key adapters (Email, Calendar, WhatsApp Business, Cloud Storage) with encrypted credential storage.
+1. [x] **Resilient Provider & Embedding Abstraction:** Retry/timeout/error normalization, secret non-exposure, token usage accounting, flexible embedding dimension tracking.
+2. [x] **Document Ingestion & Permission-Aware RAG (migration `0007`):** Upload magic-signature validation (`.pdf`, `.docx`, `.md`, `.txt`), structure-aware chunking, collections, dimensionless PostgreSQL `vector` indexing, SQL-level RBAC + collection permission filtering before cosine similarity ranking, idempotent reprocessing, and immediate deletion purging.
+3. [x] **Persistent AI Business Assistant & Read-Only Tools:** Private per-user conversations, SSE streaming (`/assistant/chat/stream`), bounded CRM/ERP/Finance/Tasks/Projects/Dashboard queries, prompt-injection delimiters, and verifiable citations.
+4. [x] **Approval-Gated Actions & Usage Governance (migration `0008`):** Allowlisted mutation proposals (`create_task`, `create_crm_followup_task`, `add_crm_interaction`, `create_project_task`, `create_draft_invoice`), SHA-256 payload integrity, replay/expiry enforcement, `ai.approve` gate, usage ledger, and tenant daily/monthly quotas (`/app/ai*`).
+5. [ ] **MCP External Connectors (OAuth/SMTP/External APIs):** Credentialed OAuth/SMTP/MCP integration syncs (currently flagged `"disconnected"` honestly).
 
 ## Phase 4 — Machine Learning Capabilities
 

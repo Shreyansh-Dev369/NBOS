@@ -43,7 +43,13 @@ HTTP Request
 
 - `infra/docker-compose.yml`: PostgreSQL 16 + `pgvector` container with persistent `nbos_pgdata` volume and health checks, plus optional `full` profile for containerized API & Web.
 - `scripts/validate_env.py`: Validates runtime env contracts before start/CI.
-- `.github/workflows/ci.yml`: Runs static checks, Alembic migrations (`0001`–`0006`), real PostgreSQL + `pgvector` tests, Vitest, Next.js build, and Playwright end-to-end tests.
+- `.github/workflows/ci.yml`: Runs static checks, Alembic migrations (`0001`–`0008`), real PostgreSQL + `pgvector` tests, Vitest, Next.js build, and Playwright end-to-end tests.
+
+---
+
+## 5. Phase 3 AI Business Intelligence Layer
+
+See [docs/AI_ARCHITECTURE.md](docs/AI_ARCHITECTURE.md), [docs/RAG_PIPELINE.md](docs/RAG_PIPELINE.md), and [docs/AI_TOOL_EXECUTION.md](docs/AI_TOOL_EXECUTION.md) for detailed boundaries covering provider adapters (`ai/providers/`), ingestion (`ai/ingestion.py`), `pgvector` semantic search (`services/rag_service.py`), bounded business tools (`ai/tools.py`), SSE assistant chat (`services/ai_assistant_service.py`), SHA-256 bound action approvals (`services/ai_action_service.py`), and usage quotas (`services/ai_usage_service.py`).
 
 ---
 
