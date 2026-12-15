@@ -49,6 +49,13 @@ from nbos.db.models.platform import (
     Notification,
     OrganizationModule,
 )
+from nbos.db.models.projects import (
+    Project,
+    ProjectActivity,
+    ProjectComment,
+    ProjectMember,
+    ProjectMilestone,
+)
 from nbos.db.models.tasks import (
     Task,
     TaskActivity,
@@ -92,6 +99,11 @@ __all__ = [
     "Organization",
     "OrganizationModule",
     "Permission",
+    "Project",
+    "ProjectActivity",
+    "ProjectComment",
+    "ProjectMember",
+    "ProjectMilestone",
     "Role",
     "RolePermission",
     "Task",

@@ -587,3 +587,74 @@ export interface FinanceSummaryRead {
     expense: string;
   }[];
 }
+
+export interface ProjectMemberRead {
+  id: string;
+  user_id: string;
+  full_name: string;
+  email: string;
+  project_role: "lead" | "contributor" | "viewer" | string;
+  added_at: string;
+}
+
+export interface ProjectMilestoneRead {
+  id: string;
+  project_id: string;
+  title: string;
+  description: string;
+  due_date: string | null;
+  status: "open" | "completed" | string;
+  completed_at: string | null;
+  created_at: string;
+}
+
+export interface ProjectCommentRead {
+  id: string;
+  project_id: string;
+  author_user_id: string | null;
+  author_name: string;
+  body: string;
+  created_at: string;
+}
+
+export interface ProjectActivityRead {
+  id: string;
+  project_id: string;
+  actor_user_id: string | null;
+  actor_name: string;
+  event_type: string;
+  summary: string;
+  metadata_json: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface ProjectRead {
+  id: string;
+  organization_id: string;
+  code: string;
+  name: string;
+  description: string;
+  status: string;
+  owner_user_id: string | null;
+  owner_name: string | null;
+  customer_id: string | null;
+  customer_name: string | null;
+  start_date: string | null;
+  target_end_date: string | null;
+  total_tasks: number;
+  completed_tasks: number;
+  overdue_tasks: number;
+  total_milestones: number;
+  completed_milestones: number;
+  progress_percent: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProjectDetailRead extends ProjectRead {
+  members: ProjectMemberRead[];
+  milestones: ProjectMilestoneRead[];
+  tasks: TaskRead[];
+  comments: ProjectCommentRead[];
+  activities: ProjectActivityRead[];
+}

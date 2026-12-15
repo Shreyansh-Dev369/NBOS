@@ -60,7 +60,7 @@ MODULE_CATALOG: tuple[ModuleSpec, ...] = (
         depends_on=("tasks",),
         default_enabled=True,
         sort_order=5,
-        status_label="foundation",
+        status_label="active",
     ),
     ModuleSpec(
         code="ai_assistant",

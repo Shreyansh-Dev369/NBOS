@@ -68,6 +68,18 @@ class Task(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     source_entity_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True), nullable=True
     )
+    project_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("projects.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    milestone_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("project_milestones.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     recurrence_rule: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
     assignee: Mapped[Any] = relationship("User", foreign_keys=[assignee_user_id])

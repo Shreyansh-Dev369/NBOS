@@ -72,7 +72,7 @@ const MODULE_NAV_ITEMS: NavItem[] = [
   },
   {
     label: "Projects",
-    href: "/app/modules/projects",
+    href: "/app/projects",
     icon: <FolderKanban className="h-4 w-4" />,
     moduleCode: "projects",
     permission: "projects.read",
