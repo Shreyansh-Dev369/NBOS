@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import secrets
 import uuid
+from datetime import date
 from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import func, or_, select
@@ -925,7 +926,11 @@ async def create_purchase(
 
 
 async def get_erp_summary(
-    session: AsyncSession, *, tenant: TenantContext
+    session: AsyncSession,
+    *,
+    tenant: TenantContext,
+    date_from: date | None = None,
+    date_to: date | None = None,
 ) -> ERPOverviewSummary:
     org_id = tenant.organization_id
     products_count = int(
@@ -949,20 +954,29 @@ async def get_erp_summary(
             )
         ).scalar_one()
     )
+    sale_filters = [
+        ERPSaleRecord.organization_id == org_id,
+        ERPSaleRecord.status != "cancelled",
+    ]
+    if date_from is not None:
+        sale_filters.append(ERPSaleRecord.sale_date >= date_from)
+    if date_to is not None:
+        sale_filters.append(ERPSaleRecord.sale_date <= date_to)
     sales_rows = (
-        await session.execute(
-            select(ERPSaleRecord.total_amount).where(
-                ERPSaleRecord.organization_id == org_id,
-                ERPSaleRecord.status != "cancelled",
-            )
-        )
+        await session.execute(select(ERPSaleRecord.total_amount).where(*sale_filters))
     ).scalars().all()
+
+    purchase_filters = [
+        ERPPurchaseRecord.organization_id == org_id,
+        ERPPurchaseRecord.status != "cancelled",
+    ]
+    if date_from is not None:
+        purchase_filters.append(ERPPurchaseRecord.purchase_date >= date_from)
+    if date_to is not None:
+        purchase_filters.append(ERPPurchaseRecord.purchase_date <= date_to)
     purchase_rows = (
         await session.execute(
-            select(ERPPurchaseRecord.total_amount).where(
-                ERPPurchaseRecord.organization_id == org_id,
-                ERPPurchaseRecord.status != "cancelled",
-            )
+            select(ERPPurchaseRecord.total_amount).where(*purchase_filters)
         )
     ).scalars().all()
 

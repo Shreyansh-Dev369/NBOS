@@ -658,3 +658,38 @@ export interface ProjectDetailRead extends ProjectRead {
   comments: ProjectCommentRead[];
   activities: ProjectActivityRead[];
 }
+
+export interface TaskSummaryCounts {
+  total: number;
+  todo: number;
+  in_progress: number;
+  in_review: number;
+  completed: number;
+  overdue: number;
+}
+
+export interface TaskDashboardSummary {
+  counts: TaskSummaryCounts;
+  my_open_count: number;
+  recent_tasks: TaskRead[];
+}
+
+export interface ProjectDashboardSummary {
+  total_projects: number;
+  active_projects: number;
+  completed_projects: number;
+  overdue_tasks_count: number;
+  average_progress_percent: number;
+  recent_projects: ProjectRead[];
+}
+
+export interface DashboardSummaryRead {
+  organization_id: string;
+  date_from: string | null;
+  date_to: string | null;
+  tasks: TaskDashboardSummary | null;
+  erp: ERPOverviewSummary | null;
+  crm: CRMAnalyticsSummary | null;
+  finance: FinanceSummaryRead | null;
+  projects: ProjectDashboardSummary | null;
+}

@@ -9,6 +9,7 @@ from nbos.api.v1 import (
     audit,
     auth,
     crm,
+    dashboard,
     erp,
     finance,
     health,
@@ -38,5 +39,6 @@ api_router.include_router(ai.router)
 api_router.include_router(tasks.router)
 api_router.include_router(erp.router)
 api_router.include_router(crm.router)
+api_router.include_router(dashboard.router)
 api_router.include_router(finance.router)
 api_router.include_router(projects.router)

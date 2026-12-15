@@ -13,7 +13,7 @@ import type { OrganizationRead } from "@/lib/types";
 const MODULE_OPTIONS = [
   { code: "tasks", name: "Task Management", deps: [] as string[] },
   { code: "erp_core", name: "ERP Core", deps: [] as string[] },
-  { code: "crm", name: "CRM", deps: ["tasks"] },
+  { code: "crm", name: "CRM", deps: ["tasks", "erp_core"] },
   { code: "finance", name: "Finance", deps: ["erp_core"] },
   { code: "projects", name: "Project Management", deps: ["tasks"] },
   { code: "ai_assistant", name: "AI Business Intelligence", deps: [] as string[] },
@@ -41,6 +41,7 @@ export default function OnboardingPage() {
     "tasks",
     "erp_core",
     "crm",
+    "finance",
     "projects",
     "ai_assistant",
   ]);

@@ -738,16 +738,26 @@ async def record_invoice_payment(
 
 
 async def get_finance_summary(
-    session: AsyncSession, *, tenant: TenantContext
+    session: AsyncSession,
+    *,
+    tenant: TenantContext,
+    date_from: date | None = None,
+    date_to: date | None = None,
 ) -> FinanceSummaryRead:
     org_id = tenant.organization_id
+    tx_filters = [FinanceTransaction.organization_id == org_id]
+    if date_from is not None:
+        tx_filters.append(FinanceTransaction.transaction_date >= date_from)
+    if date_to is not None:
+        tx_filters.append(FinanceTransaction.transaction_date <= date_to)
+
     txs = (
         await session.execute(
             select(
                 FinanceTransaction.kind,
                 FinanceTransaction.amount,
                 FinanceTransaction.transaction_date,
-            ).where(FinanceTransaction.organization_id == org_id)
+            ).where(*tx_filters)
         )
     ).all()
 
@@ -774,6 +784,12 @@ async def get_finance_summary(
         for k, v in sorted(monthly_map.items())
     ]
 
+    inv_filters = [FinanceInvoice.organization_id == org_id]
+    if date_from is not None:
+        inv_filters.append(FinanceInvoice.issue_date >= date_from)
+    if date_to is not None:
+        inv_filters.append(FinanceInvoice.issue_date <= date_to)
+
     invs = (
         await session.execute(
             select(
@@ -782,7 +798,7 @@ async def get_finance_summary(
                 FinanceInvoice.amount_paid,
                 FinanceInvoice.balance_due,
                 FinanceInvoice.due_date,
-            ).where(FinanceInvoice.organization_id == org_id)
+            ).where(*inv_filters)
         )
     ).all()
 
