@@ -1,6 +1,15 @@
 """ORM model registry export (imported by Alembic env.py)."""
 
 from nbos.db.base import Base
+from nbos.db.models.erp import (
+    ERPCustomer,
+    ERPDepartment,
+    ERPInventoryMovement,
+    ERPProduct,
+    ERPPurchaseRecord,
+    ERPSaleRecord,
+    ERPVendor,
+)
 from nbos.db.models.identity import (
     Invitation,
     Membership,
@@ -40,6 +49,13 @@ __all__ = [
     "AuditEvent",
     "Base",
     "BusinessRecord",
+    "ERPCustomer",
+    "ERPDepartment",
+    "ERPInventoryMovement",
+    "ERPProduct",
+    "ERPPurchaseRecord",
+    "ERPSaleRecord",
+    "ERPVendor",
     "IntegrationConfig",
     "Invitation",
     "Membership",

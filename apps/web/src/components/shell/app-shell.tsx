@@ -58,7 +58,7 @@ const MODULE_NAV_ITEMS: NavItem[] = [
   },
   {
     label: "ERP Core",
-    href: "/app/modules/erp_core",
+    href: "/app/erp",
     icon: <Layers className="h-4 w-4" />,
     moduleCode: "erp_core",
     permission: "erp_core.read",

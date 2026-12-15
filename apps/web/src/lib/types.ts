@@ -248,3 +248,120 @@ export interface TaskListResponse {
     overdue: number;
   };
 }
+
+export interface ERPDepartmentRead {
+  id: string;
+  organization_id: string;
+  code: string;
+  name: string;
+  head_user_id: string | null;
+  is_active: boolean;
+  created_at: string;
+}
+
+export interface ERPProductRead {
+  id: string;
+  organization_id: string;
+  sku: string;
+  name: string;
+  item_type: string;
+  category: string;
+  description: string;
+  unit_price: string;
+  currency: string;
+  track_inventory: boolean;
+  stock_quantity: string;
+  is_active: boolean;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ERPInventoryMovementRead {
+  id: string;
+  product_id: string;
+  movement_type: string;
+  quantity_delta: string;
+  reference_type: string;
+  reference_id: string;
+  notes: string;
+  created_at: string;
+}
+
+export interface ERPCustomerRead {
+  id: string;
+  organization_id: string;
+  customer_code: string;
+  name: string;
+  email: string;
+  phone: string;
+  company_name: string;
+  billing_address: string;
+  tax_id: string;
+  status: string;
+  notes: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ERPVendorRead {
+  id: string;
+  organization_id: string;
+  vendor_code: string;
+  name: string;
+  email: string;
+  phone: string;
+  category: string;
+  payment_terms: string;
+  status: string;
+  notes: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ERPSaleRead {
+  id: string;
+  organization_id: string;
+  reference_number: string;
+  customer_id: string;
+  customer_name: string;
+  product_id: string | null;
+  product_name: string | null;
+  department_id: string | null;
+  quantity: string;
+  unit_price: string;
+  total_amount: string;
+  sale_date: string;
+  status: string;
+  financial_status: string;
+  notes: string;
+  created_at: string;
+}
+
+export interface ERPPurchaseRead {
+  id: string;
+  organization_id: string;
+  reference_number: string;
+  vendor_id: string;
+  vendor_name: string;
+  product_id: string | null;
+  product_name: string | null;
+  department_id: string | null;
+  quantity: string;
+  unit_cost: string;
+  total_amount: string;
+  purchase_date: string;
+  status: string;
+  financial_status: string;
+  notes: string;
+  created_at: string;
+}
+
+export interface ERPOverviewSummary {
+  products_count: number;
+  customers_count: number;
+  vendors_count: number;
+  sales_count: number;
+  sales_total: string;
+  purchases_count: number;
+  purchases_total: string;
+}

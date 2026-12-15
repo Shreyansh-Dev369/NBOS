@@ -33,7 +33,7 @@ MODULE_CATALOG: tuple[ModuleSpec, ...] = (
         depends_on=(),
         default_enabled=True,
         sort_order=2,
-        status_label="foundation",
+        status_label="active",
     ),
     ModuleSpec(
         code="crm",
