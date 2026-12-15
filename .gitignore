@@ -1,0 +1,36 @@
+# Dependencies & virtual environments
+node_modules/
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+*.egg-info/
+
+# Next.js & frontend builds
+apps/web/.next/
+apps/web/out/
+apps/web/coverage/
+apps/web/playwright-report/
+apps/web/test-results/
+apps/web/next-env.d.ts
+*.tsbuildinfo
+
+# Environment & local secrets
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# Local scratch & SQLite test artifacts
+*.db
+*.sqlite
+*.sqlite3
+.DS_Store
+Thumbs.db

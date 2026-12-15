@@ -1,0 +1,32 @@
+"""Versioned v1 API router aggregator."""
+
+from __future__ import annotations
+
+from fastapi import APIRouter
+
+from nbos.api.v1 import (
+    ai,
+    audit,
+    auth,
+    health,
+    integrations,
+    members,
+    modules,
+    notifications,
+    organizations,
+    records,
+    roles,
+)
+
+api_router = APIRouter()
+api_router.include_router(health.router)
+api_router.include_router(auth.router)
+api_router.include_router(organizations.router)
+api_router.include_router(modules.router)
+api_router.include_router(members.router)
+api_router.include_router(roles.router)
+api_router.include_router(audit.router)
+api_router.include_router(notifications.router)
+api_router.include_router(records.router)
+api_router.include_router(integrations.router)
+api_router.include_router(ai.router)

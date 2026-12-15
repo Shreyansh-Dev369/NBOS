@@ -1,0 +1,117 @@
+@import "tailwindcss";
+
+/* ============================================================================
+   NBOS DESIGN SYSTEM — TIER 1 & TIER 2 SEMANTIC TOKENS
+   Aesthetic Direction: Architectural Ledger / Precision Business Systems
+   ============================================================================ */
+
+:root {
+  /* Surfaces */
+  --nbos-bg-canvas: #f6f5f1;
+  --nbos-surface-1: #ffffff;
+  --nbos-surface-2: #eeede7;
+  --nbos-surface-sunken: #e6e4dc;
+
+  /* Ink & Hierarchy */
+  --nbos-ink-primary: #111210;
+  --nbos-ink-secondary: #4a4c46;
+  --nbos-ink-muted: #70726b;
+
+  /* Hairlines & Borders */
+  --nbos-border-subtle: #e2dfd7;
+  --nbos-border-strong: #c6c2b7;
+
+  /* Brand Accent (Cobalt Architectural Ink) */
+  --nbos-accent: #1b3b6f;
+  --nbos-accent-hover: #132b52;
+  --nbos-accent-contrast: #ffffff;
+  --nbos-accent-tint: #edf2f9;
+
+  /* Semantic Status */
+  --nbos-success: #1b6543;
+  --nbos-success-tint: #ebf5ef;
+  --nbos-warning: #8f5b0d;
+  --nbos-warning-tint: #fbf3e4;
+  --nbos-danger: #a12622;
+  --nbos-danger-tint: #fbedec;
+
+  /* Typography & Radii */
+  --nbos-font-sans: var(--font-ibm-plex-sans), "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --nbos-font-mono: var(--font-ibm-plex-mono), "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+  --nbos-radius-sm: 4px;
+  --nbos-radius-md: 6px;
+  --nbos-radius-lg: 8px;
+
+  /* Focus Ring */
+  --nbos-focus-ring: 0 0 0 2px #ffffff, 0 0 0 4px #1b3b6f;
+}
+
+[data-theme="dark"] {
+  --nbos-bg-canvas: #0c0d0c;
+  --nbos-surface-1: #141614;
+  --nbos-surface-2: #1b1d1b;
+  --nbos-surface-sunken: #090a09;
+
+  --nbos-ink-primary: #f2f1ec;
+  --nbos-ink-secondary: #b9b8b0;
+  --nbos-ink-muted: #86857d;
+
+  --nbos-border-subtle: #282a26;
+  --nbos-border-strong: #3c3f39;
+
+  --nbos-accent: #7da6e8;
+  --nbos-accent-hover: #9bbbf0;
+  --nbos-accent-contrast: #0b111d;
+  --nbos-accent-tint: #182336;
+
+  --nbos-success: #54b887;
+  --nbos-success-tint: #13281e;
+  --nbos-warning: #e0a74a;
+  --nbos-warning-tint: #2b2110;
+  --nbos-danger: #e47470;
+  --nbos-danger-tint: #2e1515;
+
+  --nbos-focus-ring: 0 0 0 2px #141614, 0 0 0 4px #7da6e8;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  background-color: var(--nbos-bg-canvas);
+  color: var(--nbos-ink-primary);
+  font-family: var(--nbos-font-sans);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  margin: 0;
+  padding: 0;
+}
+
+.nbos-mono {
+  font-family: var(--nbos-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.nbos-num {
+  font-variant-numeric: tabular-nums;
+}
+
+.nbos-focusable:focus-visible {
+  outline: none;
+  box-shadow: var(--nbos-focus-ring);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
