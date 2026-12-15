@@ -24,7 +24,7 @@ MODULE_CATALOG: tuple[ModuleSpec, ...] = (
         depends_on=(),
         default_enabled=True,
         sort_order=1,
-        status_label="foundation",
+        status_label="active",
     ),
     ModuleSpec(
         code="erp_core",
@@ -39,7 +39,7 @@ MODULE_CATALOG: tuple[ModuleSpec, ...] = (
         code="crm",
         name="CRM",
         summary="Leads, contacts, companies, deals, pipelines, and follow-ups.",
-        depends_on=("tasks",),
+        depends_on=("tasks", "erp_core"),
         default_enabled=True,
         sort_order=3,
         status_label="foundation",

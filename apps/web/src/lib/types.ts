@@ -170,3 +170,81 @@ export interface PaginatedResponse<T> {
   limit: number;
   offset: number;
 }
+
+export interface TaskLabelRead {
+  id: string;
+  organization_id: string;
+  name: string;
+  color: string;
+  created_at: string;
+}
+
+export interface TaskRead {
+  id: string;
+  organization_id: string;
+  title: string;
+  description: string;
+  status: string;
+  priority: string;
+  due_at: string | null;
+  completed_at: string | null;
+  assignee_user_id: string | null;
+  assignee_name: string | null;
+  created_by_user_id: string | null;
+  source_module: string;
+  source_entity_type: string;
+  source_entity_id: string | null;
+  recurrence_rule: string | null;
+  is_overdue: boolean;
+  labels: TaskLabelRead[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TaskCommentRead {
+  id: string;
+  task_id: string;
+  author_user_id: string | null;
+  author_name: string;
+  body: string;
+  created_at: string;
+}
+
+export interface TaskActivityRead {
+  id: string;
+  task_id: string;
+  actor_user_id: string | null;
+  actor_name: string;
+  event_type: string;
+  summary: string;
+  metadata_json: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface TaskBlockingSummary {
+  dependency_id: string;
+  depends_on_task_id: string;
+  title: string;
+  status: string;
+}
+
+export interface TaskDetailRead extends TaskRead {
+  comments: TaskCommentRead[];
+  activities: TaskActivityRead[];
+  blocked_by: TaskBlockingSummary[];
+}
+
+export interface TaskListResponse {
+  items: TaskRead[];
+  total: number;
+  limit: number;
+  offset: number;
+  summary: {
+    total: number;
+    todo: number;
+    in_progress: number;
+    in_review: number;
+    completed: number;
+    overdue: number;
+  };
+}

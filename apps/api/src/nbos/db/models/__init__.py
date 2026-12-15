@@ -24,6 +24,14 @@ from nbos.db.models.platform import (
     Notification,
     OrganizationModule,
 )
+from nbos.db.models.tasks import (
+    Task,
+    TaskActivity,
+    TaskComment,
+    TaskDependency,
+    TaskLabel,
+    TaskLabelLink,
+)
 
 __all__ = [
     "AIExecutionRecord",
@@ -42,6 +50,12 @@ __all__ = [
     "Permission",
     "Role",
     "RolePermission",
+    "Task",
+    "TaskActivity",
+    "TaskComment",
+    "TaskDependency",
+    "TaskLabel",
+    "TaskLabelLink",
     "User",
     "UserSession",
 ]

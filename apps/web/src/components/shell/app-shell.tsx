@@ -44,7 +44,7 @@ interface NavItem {
 const MODULE_NAV_ITEMS: NavItem[] = [
   {
     label: "Tasks",
-    href: "/app/modules/tasks",
+    href: "/app/tasks",
     icon: <CheckSquare className="h-4 w-4" />,
     moduleCode: "tasks",
     permission: "tasks.read",
@@ -325,7 +325,9 @@ export function AppShell({
               </p>
             ) : (
               visibleModuleNav.map((item) => {
-                const active = pathname === item.href;
+                const active =
+                  pathname === item.href ||
+                  pathname.startsWith(`${item.href}/`);
                 return (
                   <Link
                     key={item.href}

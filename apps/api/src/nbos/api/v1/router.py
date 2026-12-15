@@ -16,6 +16,7 @@ from nbos.api.v1 import (
     organizations,
     records,
     roles,
+    tasks,
 )
 
 api_router = APIRouter()
@@ -30,3 +31,4 @@ api_router.include_router(notifications.router)
 api_router.include_router(records.router)
 api_router.include_router(integrations.router)
 api_router.include_router(ai.router)
+api_router.include_router(tasks.router)
