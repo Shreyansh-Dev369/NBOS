@@ -42,17 +42,27 @@ npm test
 npm run build
 ```
 
-## 3. End-to-End Smoke Checks (Playwright)
+## 3. End-to-End Smoke & Full-Stack Workflow Checks (Playwright)
 
-Playwright is configured in `apps/web/playwright.config.ts` with `apps/web/e2e/foundation.spec.ts` and runs automatically in `.github/workflows/ci.yml` (`npx playwright install chromium --with-deps` + `npx playwright test`).
+Playwright is configured in `apps/web/playwright.config.ts` with two specs:
+- `apps/web/e2e/foundation.spec.ts` — UI smoke check verifying landing page and registration routing against Next.js standalone/production server.
+- `apps/web/e2e/phase2-workflow.spec.ts` — Complete Section 12 end-to-end journey (register -> create org + modules -> invite employee -> CRM lead -> convert to ERP customer -> deal -> shared follow-up task -> Finance invoice -> partial payment -> Project + task completion -> Owner dashboard -> restricted Employee dashboard verification), executed in CI `e2e-full-stack` against real PostgreSQL 16 (`pgvector/pgvector:pg16`), FastAPI, and Next.js (`E2E_FULL_STACK=1`).
 
-To run locally after installing Chromium:
+To run locally after installing PostgreSQL + `pgvector` and Chromium:
 
 ```bash
+# Terminal 1: FastAPI API with applied Alembic migrations
+cd apps/api
+alembic upgrade head
+uvicorn nbos.main:app --host 127.0.0.1 --port 8000
+
+# Terminal 2: Production Next.js server
 cd apps/web
-npx playwright install chromium
 npm run build
 npm run start
-# In a second terminal:
-npm run test:e2e
+
+# Terminal 3: Playwright full-stack tests
+cd apps/web
+npx playwright install chromium
+E2E_FULL_STACK=1 npm run test:e2e
 ```

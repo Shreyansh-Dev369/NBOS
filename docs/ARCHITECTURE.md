@@ -43,4 +43,17 @@ HTTP Request
 
 - `infra/docker-compose.yml`: PostgreSQL 16 + `pgvector` container with persistent `nbos_pgdata` volume and health checks, plus optional `full` profile for containerized API & Web.
 - `scripts/validate_env.py`: Validates runtime env contracts before start/CI.
-- `.github/workflows/ci.yml`: Runs static checks, Alembic migrations, real PostgreSQL + `pgvector` tests, Vitest, Next.js build, and Playwright smoke tests.
+- `.github/workflows/ci.yml`: Runs static checks, Alembic migrations (`0001`–`0006`), real PostgreSQL + `pgvector` tests, Vitest, Next.js build, and Playwright end-to-end tests.
+
+---
+
+## 4. Phase 2 Module Architecture & Cross-Module Boundaries
+
+Phase 2 extends the modular monolith cleanly under `apps/api/src/nbos/`:
+
+- **Shared Task Backbone (`api/v1/tasks.py`, `services/task_service.py`):** Exposes both HTTP task endpoints and transactional internal helper `create_task_internal(...)` reused by CRM follow-ups and Project tasks without duplicating task tables.
+- **Canonical Counterparty Layer (`api/v1/erp.py`, `services/erp_service.py`):** Owns `erp_customers`, `erp_vendors`, `erp_products`, inventory movements, and `find_or_create_customer_internal(...)` reused during CRM lead conversion.
+- **Sales Pipeline (`api/v1/crm.py`, `services/crm_service.py`):** Orchestrates pipelines, deals, leads, interactions, and idempotent transactional lead conversion.
+- **Monetary Ledger & Invoicing (`api/v1/finance.py`, `services/finance_service.py`):** Uses `Decimal(14,2)` arithmetic exclusively (`ROUND_HALF_UP`), server-side totals, overpayment rejection, CSV export, and deterministic pure-Python PDF generation (`render_invoice_pdf_bytes`).
+- **Object-Level Project Delivery (`api/v1/projects.py`, `services/project_service.py`):** Enforces project membership + `viewer` write guard in `_require_project_access` and derives progress dynamically from linked `tasks` and `project_milestones`.
+- **Cross-Module Dashboard (`api/v1/dashboard.py`, `services/dashboard_service.py`):** Aggregates `TaskSummaryCounts`, `ERPOverviewSummary`, `CRMAnalyticsSummary`, `FinanceSummaryRead`, and `ProjectDashboardSummary` gated per module enablement and caller RBAC permissions.

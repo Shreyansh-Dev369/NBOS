@@ -22,5 +22,14 @@ NBOS enforces security strictly on the FastAPI backend and database layers. Fron
 ## 3. Threat Model Notes & Current Limitations
 
 - **Rate Limiter Storage:** Currently uses thread-safe in-process memory (`InMemoryRateLimiter`), suitable for single-instance Version 1 deployments. Multi-replica horizontal scaling must replace the store behind `check()` with Redis.
+## 5. Phase 2 Object-Level & Monetary Security Controls
+
+- **Object-Level Project Access Control:** Endpoints under `/projects/{project_id}` enforce both organization RBAC permissions (`projects.read`, `projects.write`, `projects.manage`) and project-level access (`_require_project_access`). Employees lacking `projects.manage` only see and open projects they own or belong to (`403` otherwise), and `viewer` members are rejected (`403`) on write operations even if granted `projects.write`.
+- **Dashboard Data Filtering on Server:** `GET /dashboard/summary` omits module sections completely (`null` payload) whenever either the module is disabled for the tenant or the caller lacks `<module>.read`. An `employee` role receives no `finance` metrics over the network.
+- **Server-Calculated Financial Integrity:** Client-supplied invoice subtotals, taxes, totals, or payment statuses are ignored/disallowed; overpayments exceeding `balance_due` and voiding paid invoices return `409 Conflict`.
+- **Idempotency & Dependency Safety:** CRM lead conversion (`convert_lead`) reuses existing conversion targets on retry; ERP tracked inventory disallows negative stock balances; Task dependency graphs block cycles before persistence.
+
+## 6. Known Limitations (Honest Scope)
+
 - **Account Verification & Password Reset Emails:** `email_verified_at` schema column and invitation token hashing are implemented, while outbound SMTP delivery requires configuring an SMTP provider in a subsequent phase.
-- **Database Row-Level Security (RLS):** Isolation is enforced rigorously in Python (`get_tenant_context` + `TenantScopedRepository`) and verified by cross-tenant tests; PostgreSQL RLS policies can be layered on as defense-in-depth in Phase 2.
+- **Database Row-Level Security (RLS):** Isolation is enforced rigorously in Python (`get_tenant_context` + `TenantScopedRepository`) and verified by cross-tenant tests across every Phase 1 and Phase 2 module; PostgreSQL RLS policies can be layered on as defense-in-depth cleanly later.

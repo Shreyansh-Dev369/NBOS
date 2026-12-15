@@ -43,6 +43,44 @@ Every tenant-owned table carries a non-null `organization_id` foreign key (`ON D
 
 All repository reads and mutations in `TenantScopedRepository` require a server-verified `TenantContext` and enforce `.where(model.organization_id == tenant.organization_id)`.
 
-## 3. Dialect Note for Isolated Unit Tests
+## 3. Phase 2 Business Module Tables (Migrations `0002`–`0006`)
+
+All Phase 2 business tables carry `organization_id` (`ForeignKey("organizations.id", ondelete="CASCADE")`, indexed) and use strict database constraints:
+
+### Migration `0002_task_management` (Shared Tasks)
+- `tasks` — Core shared tasks (`status`: `todo|in_progress|in_review|completed|cancelled`; `priority`: `low|medium|high|urgent`; `source_module`, `source_entity_type`, `source_entity_id`, `recurrence_rule`, plus `0006` FK columns `project_id -> projects.id` & `milestone_id -> project_milestones.id`).
+- `task_labels` & `task_label_links` — Tenant-scoped task categorization (`uq_task_label_org_name`).
+- `task_comments` & `task_activities` — Chronological comments and immutable task timeline records.
+- `task_dependencies` — Blocking relationships (`uq_task_dependency_pair`, cycle-guarded in service layer).
+
+### Migration `0003_erp_core` (ERP Operational Foundation)
+- `erp_departments` — Org departments (`uq_erp_department_org_code`).
+- `erp_products` — Catalog items (`item_type`: `product|service`, `Numeric(14,2)` unit price, `track_inventory`, `Numeric(14,3)` stock quantity, `uq_erp_product_org_sku`).
+- `erp_inventory_movements` — Atomic stock adjustment log (`purchase_in`, `sale_out`, `manual_in`, `manual_out`).
+- `erp_customers` & `erp_vendors` — Canonical counterparties referenced by CRM and Finance (`uq_erp_customer_org_code`, `uq_erp_vendor_org_code`).
+- `erp_sales_records` & `erp_purchase_records` — Operational sales and purchases (`Numeric(14,2)` totals, `financial_status` decoupled from Finance ledger).
+
+### Migration `0004_crm` (Customer Relationship Management)
+- `crm_pipelines` & `crm_pipeline_stages` — Configurable sales pipelines (`is_won`, `is_lost`, `sort_order`).
+- `crm_companies` & `crm_contacts` — Account and contact profiles (`crm_contacts.erp_customer_id -> erp_customers.id`).
+- `crm_leads` — Lead tracking with idempotent conversion references (`converted_contact_id`, `converted_company_id`, `converted_erp_customer_id`, `converted_at`).
+- `crm_deals` — Opportunities linked to pipeline stage, company, contact, and `Numeric(14,2)` value.
+- `crm_interactions` — Customer notes/calls/emails/meetings across `lead|contact|company|deal`.
+
+### Migration `0005_finance` (Operational Finance)
+- `finance_categories` — Income and expense classification categories (`uq_finance_category_org_kind_name`).
+- `finance_invoices` & `finance_invoice_items` — Sequential `INV-XXXX` invoices (`Numeric(14,2)` subtotals/tax/discount/total/paid/balance_due) referencing `erp_customers.id` (`ON DELETE RESTRICT`) and optional `erp_sales_records.id`.
+- `finance_payments` — Invoice payment receipts (`Numeric(14,2)`).
+- `finance_transactions` — Income/expense ledger entries referencing optional category, customer, vendor (`ON DELETE RESTRICT`), or invoice (`ON DELETE SET NULL`).
+
+### Migration `0006_projects` (Project Management)
+- `projects` — Workspace projects (`uq_project_org_code`) optionally linked to `erp_customers.id` (`ON DELETE SET NULL`).
+- `project_members` — Object-level membership and role (`lead|contributor|viewer`, `uq_project_member_user`).
+- `project_milestones` — Project deliverables (`status`: `open|completed`).
+- `project_comments` & `project_activities` — Discussion and audit timeline entries; shared tasks link via `tasks.project_id` and `tasks.milestone_id`.
+
+---
+
+## 4. Dialect Note for Isolated Unit Tests
 
 On PostgreSQL, `JSONBCompat` compiles to `JSONB` and `VectorCompat(1536)` compiles to `pgvector.sqlalchemy.Vector(1536)`. In isolated offline SQLite tests, they map to `JSON` strictly for schema creation compatibility; vector similarity queries and Alembic migrations require PostgreSQL + `pgvector`.

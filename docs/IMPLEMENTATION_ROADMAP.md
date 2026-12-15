@@ -9,13 +9,13 @@
 - [x] Stage E: Persistent module registry with dependency validation, non-destructive disablement, and module-gated `business_records`.
 - [x] Stage F & G: Backend Pytest, Ruff, Mypy strict, Frontend ESLint, TypeScript check, Vitest, production build, GitHub Actions CI, and full documentation.
 
-## Phase 2 — Core Business Modules (Next Stage)
+## Phase 2 — Core Business Modules (Complete & Verified)
 
-1. **Task Management (Shared Backbone):** Dedicated `tasks`, `task_comments`, `task_dependencies`, recurring task scheduler, cross-module linkage (`crm`, `projects`).
-2. **ERP Core:** Departments, business units, products/services catalog, customers, vendors, operational purchase/sales records, basic inventory foundation.
-3. **CRM:** Leads, contacts, companies, deals, customizable pipeline stages, lead assignment/conversion, interaction timeline, follow-up reminders connected to shared Tasks.
-4. **Finance:** Income/expense ledger, categories, customer invoices, billing/vendor payment tracking, date-range financial summaries, CSV/JSON report export.
-5. **Project Management:** Projects, project members & project-level roles, milestones, deadlines, progress calculation driven by shared Tasks.
+1. [x] **Task Management (Shared Backbone, migration `0002`):** Dedicated `tasks`, `task_labels`, `task_comments`, `task_activities`, `task_dependencies`, recurrence rule scheduling, and cross-module linkage (`crm`, `projects`).
+2. [x] **ERP Core (migration `0003`):** Departments, SKU catalog, atomic stock movements with oversell validation, canonical customers & vendors, operational purchase/sales records.
+3. [x] **CRM (migration `0004`):** Leads, contacts, companies, configurable pipeline Kanban & deals, transactional idempotent lead conversion to canonical `ERPCustomer`, interaction timeline, and shared follow-up tasks.
+4. [x] **Finance (migration `0005`):** `Decimal` income/expense ledger, categories, server-calculated multi-line customer invoices (`INV-XXXX`), partial payments with overpayment guard, void protection, date-range summaries, CSV export, and pure-Python `%PDF-1.4` download.
+5. [x] **Project Management (migration `0006`):** Projects, object-level member roles (`lead`, `contributor`, `viewer`), milestones, deadlines, server-derived progress calculations driven by shared Tasks, and role-aware cross-module executive dashboard (`/dashboard/summary`).
 
 ## Phase 3 — AI Intelligence, RAG & MCP Gateways
 
