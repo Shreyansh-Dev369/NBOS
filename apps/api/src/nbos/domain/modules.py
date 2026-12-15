@@ -51,7 +51,7 @@ MODULE_CATALOG: tuple[ModuleSpec, ...] = (
         depends_on=("erp_core",),
         default_enabled=False,
         sort_order=4,
-        status_label="foundation",
+        status_label="active",
     ),
     ModuleSpec(
         code="projects",

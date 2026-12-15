@@ -65,7 +65,7 @@ const MODULE_NAV_ITEMS: NavItem[] = [
   },
   {
     label: "Finance",
-    href: "/app/modules/finance",
+    href: "/app/finance",
     icon: <FileSpreadsheet className="h-4 w-4" />,
     moduleCode: "finance",
     permission: "finance.read",

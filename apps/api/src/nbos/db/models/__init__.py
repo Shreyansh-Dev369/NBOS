@@ -19,6 +19,13 @@ from nbos.db.models.erp import (
     ERPSaleRecord,
     ERPVendor,
 )
+from nbos.db.models.finance import (
+    FinanceCategory,
+    FinanceInvoice,
+    FinanceInvoiceItem,
+    FinancePayment,
+    FinanceTransaction,
+)
 from nbos.db.models.identity import (
     Invitation,
     Membership,
@@ -72,6 +79,11 @@ __all__ = [
     "ERPPurchaseRecord",
     "ERPSaleRecord",
     "ERPVendor",
+    "FinanceCategory",
+    "FinanceInvoice",
+    "FinanceInvoiceItem",
+    "FinancePayment",
+    "FinanceTransaction",
     "IntegrationConfig",
     "Invitation",
     "Membership",

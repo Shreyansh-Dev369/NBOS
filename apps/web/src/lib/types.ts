@@ -495,3 +495,95 @@ export interface CRMAnalyticsSummary {
     total_value: string;
   }[];
 }
+
+export interface FinanceCategoryRead {
+  id: string;
+  organization_id: string;
+  name: string;
+  kind: string;
+  is_system: boolean;
+}
+
+export interface FinanceTransactionRead {
+  id: string;
+  organization_id: string;
+  kind: string;
+  category_id: string | null;
+  category_name: string | null;
+  amount: string;
+  currency: string;
+  transaction_date: string;
+  description: string;
+  customer_id: string | null;
+  customer_name: string | null;
+  vendor_id: string | null;
+  vendor_name: string | null;
+  invoice_id: string | null;
+  created_at: string;
+}
+
+export interface FinanceInvoiceItemRead {
+  id: string;
+  product_id: string | null;
+  description: string;
+  quantity: string;
+  unit_price: string;
+  tax_rate_percent: string;
+  line_subtotal: string;
+  line_tax: string;
+  line_total: string;
+}
+
+export interface FinancePaymentRead {
+  id: string;
+  invoice_id: string;
+  amount: string;
+  payment_date: string;
+  method: string;
+  reference: string;
+  notes: string;
+  created_at: string;
+}
+
+export interface FinanceInvoiceRead {
+  id: string;
+  organization_id: string;
+  invoice_number: string;
+  customer_id: string;
+  customer_name: string;
+  erp_sale_id: string | null;
+  issue_date: string;
+  due_date: string;
+  currency: string;
+  status: string;
+  is_overdue: boolean;
+  subtotal_amount: string;
+  discount_amount: string;
+  tax_amount: string;
+  total_amount: string;
+  amount_paid: string;
+  balance_due: string;
+  notes: string;
+  created_at: string;
+}
+
+export interface FinanceInvoiceDetailRead extends FinanceInvoiceRead {
+  items: FinanceInvoiceItemRead[];
+  payments: FinancePaymentRead[];
+}
+
+export interface FinanceSummaryRead {
+  total_income: string;
+  total_expenses: string;
+  net_operating_difference: string;
+  total_invoiced: string;
+  cash_received: string;
+  outstanding_balance: string;
+  paid_invoices_count: number;
+  overdue_invoices_count: number;
+  monthly_trends: {
+    month: string;
+    income: string;
+    expense: string;
+  }[];
+}
