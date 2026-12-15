@@ -42,7 +42,7 @@ MODULE_CATALOG: tuple[ModuleSpec, ...] = (
         depends_on=("tasks", "erp_core"),
         default_enabled=True,
         sort_order=3,
-        status_label="foundation",
+        status_label="active",
     ),
     ModuleSpec(
         code="finance",

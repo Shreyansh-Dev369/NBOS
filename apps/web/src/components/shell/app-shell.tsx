@@ -51,7 +51,7 @@ const MODULE_NAV_ITEMS: NavItem[] = [
   },
   {
     label: "CRM",
-    href: "/app/modules/crm",
+    href: "/app/crm",
     icon: <Briefcase className="h-4 w-4" />,
     moduleCode: "crm",
     permission: "crm.read",

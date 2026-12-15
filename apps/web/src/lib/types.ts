@@ -365,3 +365,133 @@ export interface ERPOverviewSummary {
   purchases_count: number;
   purchases_total: string;
 }
+
+export interface CRMPipelineStageRead {
+  id: string;
+  pipeline_id: string;
+  code: string;
+  name: string;
+  sort_order: number;
+  is_won: boolean;
+  is_lost: boolean;
+}
+
+export interface CRMPipelineRead {
+  id: string;
+  organization_id: string;
+  name: string;
+  is_default: boolean;
+  stages: CRMPipelineStageRead[];
+}
+
+export interface CRMCompanyRead {
+  id: string;
+  organization_id: string;
+  name: string;
+  industry: string;
+  website: string;
+  phone: string;
+  owner_user_id: string | null;
+  owner_name: string | null;
+  notes: string;
+  created_at: string;
+}
+
+export interface CRMContactRead {
+  id: string;
+  organization_id: string;
+  company_id: string | null;
+  company_name: string | null;
+  erp_customer_id: string | null;
+  first_name: string;
+  last_name: string;
+  email: string;
+  phone: string;
+  job_title: string;
+  owner_user_id: string | null;
+  owner_name: string | null;
+  notes: string;
+  created_at: string;
+}
+
+export interface CRMLeadRead {
+  id: string;
+  organization_id: string;
+  full_name: string;
+  email: string;
+  phone: string;
+  company_name: string;
+  source: string;
+  status: string;
+  owner_user_id: string | null;
+  owner_name: string | null;
+  notes: string;
+  converted_at: string | null;
+  converted_contact_id: string | null;
+  converted_company_id: string | null;
+  converted_erp_customer_id: string | null;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CRMDealRead {
+  id: string;
+  organization_id: string;
+  title: string;
+  pipeline_id: string;
+  stage_id: string;
+  stage_code: string;
+  stage_name: string;
+  company_id: string | null;
+  company_name: string | null;
+  contact_id: string | null;
+  contact_name: string | null;
+  owner_user_id: string | null;
+  owner_name: string | null;
+  value_amount: string;
+  currency: string;
+  expected_close_date: string | null;
+  status: string;
+  closed_at: string | null;
+  notes: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface CRMInteractionRead {
+  id: string;
+  entity_type: string;
+  entity_id: string;
+  interaction_type: string;
+  subject: string;
+  body: string;
+  actor_user_id: string | null;
+  actor_name: string;
+  occurred_at: string;
+}
+
+export interface CRMLeadDetailRead extends CRMLeadRead {
+  interactions: CRMInteractionRead[];
+  tasks: TaskRead[];
+}
+
+export interface CRMDealDetailRead extends CRMDealRead {
+  interactions: CRMInteractionRead[];
+  tasks: TaskRead[];
+}
+
+export interface CRMAnalyticsSummary {
+  total_leads: number;
+  qualified_leads: number;
+  converted_leads: number;
+  open_deals_count: number;
+  open_pipeline_value: string;
+  won_deals_count: number;
+  won_deals_value: string;
+  stages: {
+    stage_id: string;
+    stage_name: string;
+    deal_count: number;
+    total_value: string;
+  }[];
+}
