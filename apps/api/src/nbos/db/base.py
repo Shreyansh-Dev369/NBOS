@@ -36,7 +36,7 @@ class VectorCompat(TypeDecorator[list[float]]):
     impl = JSON
     cache_ok = True
 
-    def __init__(self, dim: int = 1536) -> None:
+    def __init__(self, dim: int | None = None) -> None:
         super().__init__()
         self.dim = dim
 

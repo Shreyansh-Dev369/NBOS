@@ -37,9 +37,14 @@ from nbos.db.models.identity import (
     UserSession,
 )
 from nbos.db.models.integrations_ai import (
+    AIActionProposal,
+    AIConversation,
     AIExecutionRecord,
     AIKnowledgeChunk,
+    AIKnowledgeCollection,
     AIKnowledgeSource,
+    AIMessage,
+    AITenantPolicy,
     IntegrationConfig,
 )
 from nbos.db.models.platform import (
@@ -66,9 +71,14 @@ from nbos.db.models.tasks import (
 )
 
 __all__ = [
+    "AIActionProposal",
+    "AIConversation",
     "AIExecutionRecord",
     "AIKnowledgeChunk",
+    "AIKnowledgeCollection",
     "AIKnowledgeSource",
+    "AIMessage",
+    "AITenantPolicy",
     "AuditEvent",
     "Base",
     "BusinessRecord",
