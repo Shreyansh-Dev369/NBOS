@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { AppShell } from "@/components/shell/app-shell";
 import { Badge } from "@/components/ui/badge";
@@ -167,6 +168,28 @@ export default function IntegrationsAndAIPage() {
                   <Badge tone={data.aiStatus.configured ? "success" : "warning"}>
                     {data.aiStatus.configured ? "Configured" : "Unconfigured"}
                   </Badge>
+                </div>
+                <div className="mt-3 flex flex-wrap gap-3 text-xs">
+                  <Link
+                    href="/app/ai"
+                    className="font-medium text-[var(--nbos-accent)] hover:underline"
+                  >
+                    Open AI Assistant →
+                  </Link>
+                  <Link
+                    href="/app/ai/knowledge"
+                    className="font-medium text-[var(--nbos-accent)] hover:underline"
+                  >
+                    Knowledge Base Documents →
+                  </Link>
+                  {hasPermission("ai.usage.read") && (
+                    <Link
+                      href="/app/ai/usage"
+                      className="font-medium text-[var(--nbos-accent)] hover:underline"
+                    >
+                      Usage & Quotas →
+                    </Link>
+                  )}
                 </div>
                 <div className="mt-4 grid gap-3 border-t border-[var(--nbos-border-subtle)] pt-3 text-xs sm:grid-cols-2">
                   <div>

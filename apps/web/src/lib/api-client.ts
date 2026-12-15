@@ -88,13 +88,17 @@ async function tryRefreshSession(): Promise<boolean> {
   return refreshInFlight;
 }
 
-export async function apiFetch<T>(
-  path: string,
-  init: RequestInit & { skipAuthRefresh?: boolean } = {}
-): Promise<T> {
-  const method = (init.method ?? "GET").toUpperCase();
-  const headers = new Headers(init.headers);
-  if (init.body && !headers.has("Content-Type")) {
+function buildRequestHeaders(
+  method: string,
+  body: BodyInit | null | undefined,
+  initHeaders?: HeadersInit
+): Headers {
+  const headers = new Headers(initHeaders);
+  if (
+    body &&
+    !(typeof FormData !== "undefined" && body instanceof FormData) &&
+    !headers.has("Content-Type")
+  ) {
     headers.set("Content-Type", "application/json");
   }
   if (inMemoryAccessToken && !headers.has("Authorization")) {
@@ -106,6 +110,34 @@ export async function apiFetch<T>(
       headers.set("X-NBOS-CSRF", csrf);
     }
   }
+  return headers;
+}
+
+async function parseErrorResponse(response: Response): Promise<ApiClientError> {
+  let parsed: ApiErrorEnvelope | null = null;
+  try {
+    parsed = (await response.json()) as ApiErrorEnvelope;
+  } catch {
+    parsed = null;
+  }
+  const err = parsed?.error;
+  return new ApiClientError(
+    err?.message || `Request failed with HTTP ${response.status}`,
+    {
+      status: response.status,
+      code: err?.code,
+      requestId: err?.request_id,
+      details: err?.details,
+    }
+  );
+}
+
+export async function apiFetch<T>(
+  path: string,
+  init: RequestInit & { skipAuthRefresh?: boolean } = {}
+): Promise<T> {
+  const method = (init.method ?? "GET").toUpperCase();
+  const headers = buildRequestHeaders(method, init.body, init.headers);
 
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
@@ -128,26 +160,38 @@ export async function apiFetch<T>(
   }
 
   if (!response.ok) {
-    let parsed: ApiErrorEnvelope | null = null;
-    try {
-      parsed = (await response.json()) as ApiErrorEnvelope;
-    } catch {
-      parsed = null;
-    }
-    const err = parsed?.error;
-    throw new ApiClientError(
-      err?.message || `Request failed with HTTP ${response.status}`,
-      {
-        status: response.status,
-        code: err?.code,
-        requestId: err?.request_id,
-        details: err?.details,
-      }
-    );
+    throw await parseErrorResponse(response);
   }
 
   if (response.status === 204) {
     return undefined as T;
   }
   return (await response.json()) as T;
+}
+
+export async function apiStreamFetch(
+  path: string,
+  init: RequestInit & { skipAuthRefresh?: boolean } = {}
+): Promise<Response> {
+  const method = (init.method ?? "POST").toUpperCase();
+  const headers = buildRequestHeaders(method, init.body, init.headers);
+
+  const response = await fetch(`${API_BASE_URL}${path}`, {
+    ...init,
+    method,
+    headers,
+    credentials: "include",
+  });
+
+  if (response.status === 401 && !init.skipAuthRefresh) {
+    const refreshed = await tryRefreshSession();
+    if (refreshed) {
+      return apiStreamFetch(path, { ...init, skipAuthRefresh: true });
+    }
+  }
+
+  if (!response.ok) {
+    throw await parseErrorResponse(response);
+  }
+  return response;
 }

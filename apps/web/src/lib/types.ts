@@ -152,16 +152,197 @@ export interface AIProviderStatusRead {
   message: string;
 }
 
+export interface AIKnowledgeCollectionRead {
+  id: string;
+  organization_id: string;
+  name: string;
+  description: string;
+  required_permission: string;
+  created_at: string;
+}
+
+export interface AIKnowledgeChunkRead {
+  id: string;
+  source_id: string;
+  chunk_index: number;
+  heading: string;
+  page_number: number | null;
+  token_estimate: number;
+  embedding_provider: string;
+  embedding_model: string;
+  embedding_dim: number;
+  content: string;
+  created_at: string;
+}
+
 export interface AIKnowledgeSourceRead {
   id: string;
   organization_id: string;
+  collection_id?: string | null;
+  collection_name?: string | null;
   title: string;
   source_type: string;
   status: string;
   required_permission: string;
+  filename?: string;
+  mime_type?: string;
+  file_size_bytes?: number;
+  content_sha256?: string;
+  version?: number;
+  error_message?: string;
+  embedding_provider?: string;
+  embedding_model?: string;
+  embedding_dim?: number;
+  indexed_at?: string | null;
   chunk_count: number;
   metadata_json: Record<string, unknown>;
   created_at: string;
+}
+
+export interface AIKnowledgeSourceDetailRead extends AIKnowledgeSourceRead {
+  extracted_text_preview: string;
+  chunks: AIKnowledgeChunkRead[];
+}
+
+export interface RAGRetrievedChunkRead {
+  chunk_id: string;
+  source_id: string;
+  document_title: string;
+  collection_name: string | null;
+  heading: string;
+  page_number: number | null;
+  similarity: number;
+  content: string;
+}
+
+export interface AICitationRead {
+  source_type: "document" | "business_module";
+  source_id: string;
+  title: string;
+  module_or_collection: string;
+  page_number: number | null;
+  section: string;
+  excerpt: string;
+}
+
+export interface AIToolCallSummary {
+  tool_name: string;
+  status: string;
+  summary: string;
+  record_count: number;
+}
+
+export interface AIActionProposalRead {
+  id: string;
+  organization_id: string;
+  conversation_id: string | null;
+  proposed_by_user_id: string | null;
+  approved_by_user_id: string | null;
+  action_type: string;
+  required_permission: string;
+  preview_summary: string;
+  arguments_json: Record<string, unknown>;
+  status: string;
+  expires_at: string;
+  executed_at: string | null;
+  execution_result_json: Record<string, unknown>;
+  error_message: string;
+  created_at: string;
+}
+
+export interface AIMessageRead {
+  id: string;
+  conversation_id: string;
+  role: string;
+  content: string;
+  citations: AICitationRead[];
+  tool_calls: AIToolCallSummary[];
+  proposed_actions: AIActionProposalRead[];
+  provider: string;
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  latency_ms: number;
+  created_at: string;
+}
+
+export interface AIConversationRead {
+  id: string;
+  organization_id: string;
+  user_id: string;
+  title: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AIConversationDetailRead extends AIConversationRead {
+  messages: AIMessageRead[];
+}
+
+export interface AIAssistantChatResponse {
+  conversation: AIConversationRead;
+  user_message: AIMessageRead;
+  assistant_message: AIMessageRead;
+}
+
+export interface AIExecutionRead {
+  id: string;
+  organization_id: string;
+  actor_user_id: string | null;
+  provider: string;
+  model: string;
+  request_type: string;
+  action_type: string;
+  prompt_summary: string;
+  approval_status: string;
+  status: string;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  estimated_cost_usd: string;
+  error_code: string;
+  latency_ms: number;
+  created_at: string;
+}
+
+export interface AITenantPolicyRead {
+  daily_request_limit: number | null;
+  monthly_token_limit: number | null;
+  updated_at: string | null;
+}
+
+export interface AIUsageSummaryRead {
+  days: number;
+  total_requests: number;
+  successful_requests: number;
+  failed_requests: number;
+  failure_rate_percent: number;
+  total_input_tokens: number;
+  total_output_tokens: number;
+  total_tokens: number;
+  total_estimated_cost_usd: string;
+  current_24h_requests: number;
+  current_month_tokens: number;
+  policy: AITenantPolicyRead;
+  by_provider: {
+    key: string;
+    requests: number;
+    total_tokens: number;
+    failed_requests: number;
+    estimated_cost_usd: string;
+  }[];
+  by_feature: {
+    key: string;
+    requests: number;
+    total_tokens: number;
+    failed_requests: number;
+    estimated_cost_usd: string;
+  }[];
+  daily_series: {
+    date: string;
+    requests: number;
+    total_tokens: number;
+  }[];
 }
 
 export interface PaginatedResponse<T> {

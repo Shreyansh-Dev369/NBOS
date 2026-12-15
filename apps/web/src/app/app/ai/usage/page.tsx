@@ -1,0 +1,356 @@
+"use client";
+
+import { useState, type FormEvent } from "react";
+import { AISubNav } from "@/components/ai/ai-subnav";
+import { AppShell } from "@/components/shell/app-shell";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { DataTable, type TableColumn } from "@/components/ui/data-table";
+import { FormField, Input } from "@/components/ui/form-field";
+import { ErrorState, LoadingState } from "@/components/ui/state-view";
+import { ApiClientError, apiFetch } from "@/lib/api-client";
+import { useAuth } from "@/lib/auth-context";
+import { useAsyncResource } from "@/lib/use-async-resource";
+import type { AIExecutionRead, AIUsageSummaryRead } from "@/lib/types";
+
+interface UsageBundle {
+  summary: AIUsageSummaryRead | null;
+  executions: AIExecutionRead[];
+}
+
+const INITIAL_USAGE: UsageBundle = { summary: null, executions: [] };
+
+export default function AIUsagePage() {
+  const { activeMembership, hasPermission } = useAuth();
+  const orgId = activeMembership?.organization_id;
+  const canSetPolicy = hasPermission("ai.approve");
+
+  const [days, setDays] = useState(30);
+  const [dailyLimit, setDailyLimit] = useState("");
+  const [monthlyLimit, setMonthlyLimit] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [mutationError, setMutationError] = useState<string | null>(null);
+
+  const { data, loading, error, reload } = useAsyncResource<UsageBundle>(
+    async () => {
+      const [summary, executions] = await Promise.all([
+        apiFetch<AIUsageSummaryRead>(
+          `/api/v1/organizations/${orgId}/ai/usage?days=${days}`
+        ),
+        apiFetch<AIExecutionRead[]>(
+          `/api/v1/organizations/${orgId}/ai/executions`
+        ),
+      ]);
+      return { summary, executions };
+    },
+    INITIAL_USAGE,
+    Boolean(orgId),
+    [orgId, days]
+  );
+
+  const savePolicy = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!orgId) return;
+    setBusy(true);
+    setMutationError(null);
+    try {
+      await apiFetch(`/api/v1/organizations/${orgId}/ai/policy`, {
+        method: "PUT",
+        body: JSON.stringify({
+          daily_request_limit: dailyLimit.trim()
+            ? Number(dailyLimit.trim())
+            : null,
+          monthly_token_limit: monthlyLimit.trim()
+            ? Number(monthlyLimit.trim())
+            : null,
+        }),
+      });
+      await reload();
+    } catch (err) {
+      setMutationError(
+        err instanceof ApiClientError ? err.message : "Failed to save AI policy."
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const execColumns: TableColumn<AIExecutionRead>[] = [
+    {
+      key: "time",
+      header: "Timestamp",
+      render: (r) => (
+        <span className="nbos-mono text-xs text-[var(--nbos-ink-muted)]">
+          {new Date(r.created_at).toLocaleString()}
+        </span>
+      ),
+    },
+    {
+      key: "feature",
+      header: "Feature / Action",
+      render: (r) => (
+        <div>
+          <p className="text-xs font-medium">{r.request_type}</p>
+          <p className="nbos-mono text-[11px] text-[var(--nbos-ink-muted)]">
+            {r.action_type}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: "provider",
+      header: "Provider",
+      render: (r) => (
+        <span className="nbos-mono text-xs">
+          {r.provider}/{r.model}
+        </span>
+      ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      render: (r) => (
+        <Badge tone={r.status === "success" ? "success" : "danger"}>
+          {r.status}
+        </Badge>
+      ),
+    },
+    {
+      key: "tokens",
+      header: "Tokens / Latency",
+      align: "right",
+      render: (r) => (
+        <span className="nbos-mono text-xs">
+          {r.total_tokens} tok · {r.latency_ms}ms
+        </span>
+      ),
+    },
+  ];
+
+  const s = data.summary;
+
+  return (
+    <AppShell
+      title="AI Usage & Quota Governance"
+      subtitle="Verified database telemetry for requests, token volume, failure rates, estimated costs, and tenant rate/token budgets."
+      actions={
+        <div className="flex gap-1.5">
+          {[7, 30, 90].map((d) => (
+            <Button
+              key={d}
+              size="sm"
+              variant={days === d ? "primary" : "secondary"}
+              onClick={() => setDays(d)}
+            >
+              {d}d
+            </Button>
+          ))}
+        </div>
+      }
+    >
+      <AISubNav />
+
+      {(error || mutationError) && (
+        <div className="mb-4">
+          <ErrorState
+            title="AI Usage notice"
+            message={mutationError ?? error ?? "Unable to load AI usage"}
+            onRetry={reload}
+          />
+        </div>
+      )}
+
+      {loading && !s ? (
+        <LoadingState label="Loading recorded AI usage..." />
+      ) : s ? (
+        <div className="space-y-6">
+          <section className="grid divide-y divide-[var(--nbos-border-subtle)] border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] sm:grid-cols-5 sm:divide-x sm:divide-y-0">
+            <div className="p-4">
+              <p className="text-[11px] uppercase text-[var(--nbos-ink-muted)]">
+                Requests ({s.days}d)
+              </p>
+              <p className="nbos-num mt-1 text-xl font-semibold">
+                {s.total_requests}
+              </p>
+              <p className="text-[11px] text-[var(--nbos-ink-muted)]">
+                {s.current_24h_requests} in last 24h
+              </p>
+            </div>
+            <div className="p-4">
+              <p className="text-[11px] uppercase text-[var(--nbos-ink-muted)]">
+                Total Tokens ({s.days}d)
+              </p>
+              <p className="nbos-num mt-1 text-xl font-semibold">
+                {s.total_tokens}
+              </p>
+              <p className="text-[11px] text-[var(--nbos-ink-muted)]">
+                {s.total_input_tokens} in / {s.total_output_tokens} out
+              </p>
+            </div>
+            <div className="p-4">
+              <p className="text-[11px] uppercase text-[var(--nbos-ink-muted)]">
+                Month-to-Date Tokens
+              </p>
+              <p className="nbos-num mt-1 text-xl font-semibold">
+                {s.current_month_tokens}
+              </p>
+              <p className="text-[11px] text-[var(--nbos-ink-muted)]">
+                {s.policy.monthly_token_limit
+                  ? `Limit: ${s.policy.monthly_token_limit}`
+                  : "No monthly cap configured"}
+              </p>
+            </div>
+            <div className="p-4">
+              <p className="text-[11px] uppercase text-[var(--nbos-ink-muted)]">
+                Failure Rate
+              </p>
+              <p className="nbos-num mt-1 text-xl font-semibold">
+                {s.failure_rate_percent}%
+              </p>
+              <p className="text-[11px] text-[var(--nbos-ink-muted)]">
+                {s.failed_requests} failed of {s.total_requests}
+              </p>
+            </div>
+            <div className="p-4">
+              <p className="text-[11px] uppercase text-[var(--nbos-ink-muted)]">
+                Estimated Cost
+              </p>
+              <p className="nbos-mono mt-1 text-xl font-semibold">
+                ${Number(s.total_estimated_cost_usd).toFixed(4)}
+              </p>
+              <p className="text-[11px] text-[var(--nbos-ink-muted)]">
+                Computed for known model tariffs only
+              </p>
+            </div>
+          </section>
+
+          <div className="grid gap-6 lg:grid-cols-12">
+            <section className="rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-5 lg:col-span-6">
+              <h2 className="mb-3 text-sm font-semibold">
+                Breakdown by Provider & Feature
+              </h2>
+              <div className="space-y-4 text-xs">
+                <div>
+                  <p className="mb-1.5 text-[11px] font-medium uppercase text-[var(--nbos-ink-muted)]">
+                    By Provider
+                  </p>
+                  {s.by_provider.length === 0 ? (
+                    <p className="text-[var(--nbos-ink-muted)]">No records.</p>
+                  ) : (
+                    <div className="divide-y divide-[var(--nbos-border-subtle)] border border-[var(--nbos-border-subtle)]">
+                      {s.by_provider.map((row) => (
+                        <div
+                          key={row.key}
+                          className="flex items-center justify-between px-3 py-2"
+                        >
+                          <span className="nbos-mono font-medium">{row.key}</span>
+                          <span className="nbos-mono">
+                            {row.requests} req · {row.total_tokens} tok ·{" "}
+                            {row.failed_requests} err
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                <div>
+                  <p className="mb-1.5 text-[11px] font-medium uppercase text-[var(--nbos-ink-muted)]">
+                    By Capability
+                  </p>
+                  {s.by_feature.length === 0 ? (
+                    <p className="text-[var(--nbos-ink-muted)]">No records.</p>
+                  ) : (
+                    <div className="divide-y divide-[var(--nbos-border-subtle)] border border-[var(--nbos-border-subtle)]">
+                      {s.by_feature.map((row) => (
+                        <div
+                          key={row.key}
+                          className="flex items-center justify-between px-3 py-2"
+                        >
+                          <span className="font-medium">{row.key}</span>
+                          <span className="nbos-mono">
+                            {row.requests} req · {row.total_tokens} tok
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </section>
+
+            <section className="rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-5 lg:col-span-6">
+              <h2 className="mb-2 text-sm font-semibold">
+                Organization Usage Limits
+              </h2>
+              <p className="mb-4 text-xs text-[var(--nbos-ink-muted)]">
+                Active Limits — Daily:{" "}
+                <strong>
+                  {s.policy.daily_request_limit ?? "Unlimited"}
+                </strong>{" "}
+                · Monthly tokens:{" "}
+                <strong>
+                  {s.policy.monthly_token_limit ?? "Unlimited"}
+                </strong>
+              </p>
+              {canSetPolicy ? (
+                <form onSubmit={savePolicy} className="space-y-3">
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <FormField
+                      label="Daily Request Limit"
+                      htmlFor="pol-daily"
+                      hint="Leave blank for unlimited"
+                    >
+                      <Input
+                        id="pol-daily"
+                        type="number"
+                        min="1"
+                        value={dailyLimit}
+                        onChange={(e) => setDailyLimit(e.target.value)}
+                        placeholder={String(s.policy.daily_request_limit ?? "")}
+                      />
+                    </FormField>
+                    <FormField
+                      label="Monthly Token Budget"
+                      htmlFor="pol-monthly"
+                      hint="Leave blank for unlimited"
+                    >
+                      <Input
+                        id="pol-monthly"
+                        type="number"
+                        min="100"
+                        value={monthlyLimit}
+                        onChange={(e) => setMonthlyLimit(e.target.value)}
+                        placeholder={String(s.policy.monthly_token_limit ?? "")}
+                      />
+                    </FormField>
+                  </div>
+                  <Button type="submit" size="sm" loading={busy}>
+                    Save usage policy
+                  </Button>
+                </form>
+              ) : (
+                <p className="text-xs text-[var(--nbos-ink-muted)]">
+                  Requires `ai.approve` permission to adjust organization quota limits.
+                </p>
+              )}
+            </section>
+          </div>
+
+          <section className="space-y-3">
+            <h2 className="text-sm font-semibold uppercase tracking-[0.05em] text-[var(--nbos-ink-secondary)]">
+              Recent Execution Ledger ({data.executions.length})
+            </h2>
+            <DataTable
+              columns={execColumns}
+              rows={data.executions}
+              rowKey={(r) => r.id}
+              emptyTitle="No AI executions recorded"
+              emptyDescription="Chat queries, embeddings, and executed actions are logged automatically."
+            />
+          </section>
+        </div>
+      ) : null}
+    </AppShell>
+  );
+}

@@ -78,8 +78,8 @@ const MODULE_NAV_ITEMS: NavItem[] = [
     permission: "projects.read",
   },
   {
-    label: "AI Layer",
-    href: "/app/modules/ai_assistant",
+    label: "AI Intelligence",
+    href: "/app/ai",
     icon: <Bot className="h-4 w-4" />,
     moduleCode: "ai_assistant",
     permission: "ai.use",

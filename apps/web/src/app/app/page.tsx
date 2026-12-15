@@ -48,6 +48,7 @@ const MODULE_ROUTE_MAP: Record<string, string> = {
   crm: "/app/crm",
   finance: "/app/finance",
   projects: "/app/projects",
+  ai_assistant: "/app/ai",
 };
 
 export default function WorkspaceOverviewPage() {
