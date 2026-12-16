@@ -51,7 +51,7 @@ nbos/
 │   └── web/                      # Next.js App Router frontend (Node 24, TypeScript strict, Tailwind v4)
 │       ├── e2e/                  # Playwright smoke specs
 │       └── src/                  # Design tokens, shared UI primitives, app shell, pages, Vitest specs
-├── docs/                         # Architecture, schema, security, design system (docs/design/), setup, and roadmap docs
+├── docs/                         # Architecture, schema, security, design system (docs/design/), website docs (docs/website/), setup, and roadmap docs
 ├── infra/
 │   ├── docker/                   # Backend & Frontend production Dockerfiles
 │   ├── postgres/init.sql         # Enables pgvector + pgcrypto extensions
@@ -65,7 +65,7 @@ nbos/
 
 ## Quick Start
 
-See [docs/DEVELOPMENT_SETUP.md](docs/DEVELOPMENT_SETUP.md) for complete setup, PostgreSQL + `pgvector` Docker instructions, and AI provider configuration, and [docs/design/DESIGN_SYSTEM.md](docs/design/DESIGN_SYSTEM.md) for the NBOS brand identity and design system architecture.
+See [docs/DEVELOPMENT_SETUP.md](docs/DEVELOPMENT_SETUP.md) for complete setup, PostgreSQL + `pgvector` Docker instructions, and AI provider configuration, [docs/design/DESIGN_SYSTEM.md](docs/design/DESIGN_SYSTEM.md) for the NBOS brand identity and design system architecture, and [docs/website/WEBSITE_ARCHITECTURE.md](docs/website/WEBSITE_ARCHITECTURE.md) for the public marketing website architecture.
 
 ### 1. Environment Configuration
 
