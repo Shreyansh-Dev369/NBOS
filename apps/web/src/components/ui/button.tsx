@@ -1,6 +1,6 @@
 import type { ButtonHTMLAttributes, ReactNode } from "react";
 
-type ButtonVariant = "primary" | "secondary" | "ghost" | "danger";
+type ButtonVariant = "primary" | "secondary" | "ghost" | "danger" | "dark";
 type ButtonSize = "sm" | "md" | "lg";
 
 export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
@@ -12,7 +12,9 @@ export interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
 
 const VARIANT_CLASSES: Record<ButtonVariant, string> = {
   primary:
-    "bg-[var(--nbos-accent)] text-[var(--nbos-accent-contrast)] border border-transparent hover:bg-[var(--nbos-accent-hover)]",
+    "bg-[var(--nbos-accent)] text-[var(--nbos-accent-contrast)] border border-transparent hover:bg-[var(--nbos-accent-hover)] shadow-[0_1px_2px_rgba(17,19,24,0.08)]",
+  dark:
+    "bg-[var(--nbos-ink-primary)] text-[var(--nbos-surface-1)] border border-transparent hover:opacity-90",
   secondary:
     "bg-[var(--nbos-surface-1)] text-[var(--nbos-ink-primary)] border border-[var(--nbos-border-strong)] hover:bg-[var(--nbos-surface-2)]",
   ghost:
@@ -22,9 +24,9 @@ const VARIANT_CLASSES: Record<ButtonVariant, string> = {
 };
 
 const SIZE_CLASSES: Record<ButtonSize, string> = {
-  sm: "h-8 px-3 text-xs font-medium",
-  md: "h-9 px-4 text-sm font-medium",
-  lg: "h-11 px-5 text-sm font-medium",
+  sm: "h-8 px-3 text-xs font-semibold",
+  md: "h-9 px-4 text-sm font-semibold",
+  lg: "h-11 px-5 text-sm font-semibold",
 };
 
 export function Button({

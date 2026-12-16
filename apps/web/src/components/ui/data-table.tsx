@@ -42,17 +42,17 @@ export function DataTable<T>({
   }
 
   return (
-    <div className="border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)]">
+    <div className="overflow-hidden rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] shadow-[var(--nbos-shadow-card)]">
       {/* Desktop tabular layout */}
       <div className="hidden overflow-x-auto md:block">
         <table className="w-full border-collapse text-left text-sm">
           <thead>
-            <tr className="border-b border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-2)]">
+            <tr className="border-b border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-2)]/70">
               {columns.map((col) => (
                 <th
                   key={col.key}
                   scope="col"
-                  className={`px-4 py-2.5 text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--nbos-ink-secondary)] ${
+                  className={`px-4 py-3 text-[11px] font-semibold uppercase tracking-[0.06em] text-[var(--nbos-ink-muted)] ${
                     col.align === "right" ? "text-right" : "text-left"
                   }`}
                 >
@@ -65,12 +65,12 @@ export function DataTable<T>({
             {rows.map((row) => (
               <tr
                 key={rowKey(row)}
-                className="transition-colors hover:bg-[var(--nbos-surface-2)]"
+                className="transition-colors hover:bg-[var(--nbos-surface-2)]/60"
               >
                 {columns.map((col) => (
                   <td
                     key={col.key}
-                    className={`px-4 py-3 text-sm text-[var(--nbos-ink-primary)] ${
+                    className={`px-4 py-3.5 text-sm text-[var(--nbos-ink-primary)] ${
                       col.align === "right" ? "text-right nbos-num" : "text-left"
                     }`}
                   >
@@ -86,13 +86,13 @@ export function DataTable<T>({
       {/* Responsive stacked layout for mobile */}
       <div className="divide-y divide-[var(--nbos-border-subtle)] md:hidden">
         {rows.map((row) => (
-          <div key={rowKey(row)} className="space-y-2 p-4">
+          <div key={rowKey(row)} className="space-y-2.5 p-4">
             {columns.map((col) => (
               <div
                 key={col.key}
                 className="flex items-start justify-between gap-4 text-xs"
               >
-                <span className="font-medium uppercase tracking-[0.04em] text-[var(--nbos-ink-muted)]">
+                <span className="font-semibold uppercase tracking-[0.04em] text-[var(--nbos-ink-muted)]">
                   {col.header}
                 </span>
                 <span className="text-right text-sm text-[var(--nbos-ink-primary)]">

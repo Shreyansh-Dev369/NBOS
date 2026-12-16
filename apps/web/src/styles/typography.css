@@ -1,0 +1,78 @@
+/* ============================================================================
+   TYPOGRAPHY TOKENS & UTILITY SCALE
+   Manrope (Display + UI Sans) paired with IBM Plex Mono (Technical + Tabular)
+   ============================================================================ */
+
+:root {
+  --nbos-font-sans: var(--font-manrope), "Manrope", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --nbos-font-mono: var(--font-ibm-plex-mono), "IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, monospace;
+
+  /* Modular Type Scale Tokens */
+  --nbos-text-display-xl: clamp(2.5rem, 5vw, 4rem);     /* 40px -> 64px */
+  --nbos-text-display-lg: clamp(1.875rem, 3.2vw, 2.75rem); /* 30px -> 44px */
+  --nbos-text-title: 1.625rem;    /* 26px Page Title */
+  --nbos-text-h2: 1.25rem;        /* 20px Section Heading */
+  --nbos-text-h3: 0.9375rem;      /* 15px Card / Panel Heading */
+  --nbos-text-body: 0.875rem;     /* 14px UI Body */
+  --nbos-text-body-lg: 1rem;      /* 16px Marketing Copy */
+  --nbos-text-sm: 0.75rem;        /* 12px Labels / Meta / Secondary */
+  --nbos-text-xs: 0.6875rem;      /* 11px Compact Badges / Table Headers */
+}
+
+.nbos-display-xl {
+  font-size: var(--nbos-text-display-xl);
+  font-weight: 800;
+  line-height: 1.03;
+  letter-spacing: -0.035em;
+  color: var(--nbos-ink-primary);
+}
+
+.nbos-display-lg {
+  font-size: var(--nbos-text-display-lg);
+  font-weight: 800;
+  line-height: 1.08;
+  letter-spacing: -0.03em;
+  color: var(--nbos-ink-primary);
+}
+
+.nbos-page-title {
+  font-size: var(--nbos-text-title);
+  font-weight: 800;
+  line-height: 1.2;
+  letter-spacing: -0.03em;
+  color: var(--nbos-ink-primary);
+}
+
+.nbos-section-title {
+  font-size: var(--nbos-text-h2);
+  font-weight: 700;
+  line-height: 1.25;
+  letter-spacing: -0.02em;
+  color: var(--nbos-ink-primary);
+}
+
+.nbos-card-title {
+  font-size: var(--nbos-text-h3);
+  font-weight: 700;
+  line-height: 1.3;
+  letter-spacing: -0.015em;
+  color: var(--nbos-ink-primary);
+}
+
+.nbos-label {
+  font-size: var(--nbos-text-xs);
+  font-weight: 600;
+  line-height: 1.3;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--nbos-ink-muted);
+}
+
+.nbos-mono {
+  font-family: var(--nbos-font-mono);
+  font-variant-numeric: tabular-nums;
+}
+
+.nbos-num {
+  font-variant-numeric: tabular-nums lining-nums;
+}

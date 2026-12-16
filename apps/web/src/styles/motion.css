@@ -1,0 +1,105 @@
+/* ============================================================================
+   MOTION & INTERACTION SYSTEM
+   Restrained functional choreography with strict reduced-motion compliance
+   ============================================================================ */
+
+:root {
+  --nbos-duration-fast: 120ms;
+  --nbos-duration-standard: 200ms;
+  --nbos-duration-slow: 320ms;
+
+  --nbos-ease-standard: cubic-bezier(0.22, 1, 0.36, 1);
+  --nbos-ease-enter: cubic-bezier(0.16, 1, 0.3, 1);
+  --nbos-ease-exit: cubic-bezier(0.4, 0, 1, 1);
+}
+
+@keyframes nbos-fade-up {
+  from {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+@keyframes nbos-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+@keyframes nbos-scale-in {
+  from {
+    opacity: 0;
+    transform: scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes nbos-slide-left {
+  from {
+    opacity: 0;
+    transform: translateX(16px);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0);
+  }
+}
+
+@keyframes nbos-shimmer {
+  0% {
+    background-position: 200% 0;
+  }
+  100% {
+    background-position: -200% 0;
+  }
+}
+
+.nbos-animate-in {
+  animation: nbos-fade-up var(--nbos-duration-slow) var(--nbos-ease-enter) both;
+}
+
+.nbos-animate-dialog {
+  animation: nbos-scale-in var(--nbos-duration-standard) var(--nbos-ease-enter) both;
+}
+
+.nbos-animate-drawer {
+  animation: nbos-slide-left var(--nbos-duration-standard) var(--nbos-ease-enter) both;
+}
+
+.nbos-skeleton-pulse {
+  background: linear-gradient(
+    90deg,
+    var(--nbos-surface-2) 25%,
+    var(--nbos-hover-bg) 50%,
+    var(--nbos-surface-2) 75%
+  );
+  background-size: 200% 100%;
+  animation: nbos-shimmer 1.6s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+  .nbos-skeleton-pulse {
+    animation: none;
+  }
+}

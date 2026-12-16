@@ -1,0 +1,177 @@
+/* ============================================================================
+   TIER 2 SEMANTIC COLOR & THEME TOKENS
+   Light (Default Architectural Paper) & Dark (Obsidian Slate)
+   Contrast audited against WCAG 2.2 AA (>=4.5:1 text, >=3:1 UI bounds)
+   ============================================================================ */
+
+:root {
+  color-scheme: light;
+
+  /* Surfaces & Backgrounds */
+  --nbos-bg-canvas: #f8f7f4;
+  --nbos-bg-secondary: #f1efe9;
+  --nbos-surface-1: #ffffff;
+  --nbos-surface-2: #f1efe9;
+  --nbos-surface-sunken: #e8e5dc;
+  --nbos-surface-elevated: #ffffff;
+
+  /* Dark Obsidian Application Shell Frame */
+  --nbos-shell-bg: #121317;
+  --nbos-shell-elevated: #1c1e25;
+  --nbos-shell-border: #272a33;
+  --nbos-shell-hover: #1e212a;
+  --nbos-shell-active: #252934;
+  --nbos-shell-ink: #f4f2ec;
+  --nbos-shell-muted: #989ca8;
+  --nbos-shell-badge-bg: #f3efe6;
+  --nbos-shell-badge-ink: #121317;
+
+  /* Curated Soft Operational Tints */
+  --nbos-tint-ice: #eef4fb;
+  --nbos-tint-ice-border: #d5e3f6;
+  --nbos-tint-sage: #edf5f0;
+  --nbos-tint-sage-border: #d3e7da;
+  --nbos-tint-sand: #f7f3e8;
+  --nbos-tint-sand-border: #e7dec8;
+  --nbos-tint-slate: #eff1f6;
+  --nbos-tint-slate-border: #dbe0eb;
+
+  /* Typography & Ink Hierarchy */
+  --nbos-ink-primary: #111318;
+  --nbos-ink-secondary: #464b56;
+  --nbos-ink-muted: #656b78;
+  --nbos-ink-disabled: #8f95a3;
+
+  /* Hairlines, Borders & Dividers */
+  --nbos-border-subtle: #e5e2da;
+  --nbos-border-strong: #c6c1b5;
+  --nbos-divider: #eae7df;
+
+  /* Interactive States */
+  --nbos-hover-bg: #f3f1eb;
+  --nbos-active-bg: #ebe7dd;
+  --nbos-selected-bg: #eaf0fc;
+  --nbos-selected-border: #93c5fd;
+  --nbos-disabled-bg: #efede7;
+  --nbos-disabled-border: #ddd9cf;
+
+  /* Brand Accents */
+  --nbos-accent: #1d4ed8;
+  --nbos-accent-hover: #1e40af;
+  --nbos-accent-contrast: #ffffff;
+  --nbos-accent-tint: #eaf0fc;
+  --nbos-accent-muted: #93c5fd;
+  --nbos-accent-secondary: #334155;
+  --nbos-accent-secondary-tint: #eef1f6;
+
+  /* Semantic Status Colors */
+  --nbos-info: #1d4ed8;
+  --nbos-info-tint: #eaf0fc;
+  --nbos-info-border: #bfdbfe;
+
+  --nbos-success: #166534;
+  --nbos-success-tint: #ebf7ef;
+  --nbos-success-border: #bbf7d0;
+
+  --nbos-warning: #92570a;
+  --nbos-warning-tint: #fcf4e3;
+  --nbos-warning-border: #fde68a;
+
+  --nbos-danger: #b42318;
+  --nbos-danger-tint: #fdedec;
+  --nbos-danger-border: #fecaca;
+
+  /* Restrained Elevation & Focus */
+  --nbos-shadow-none: none;
+  --nbos-shadow-xs: 0 1px 2px rgba(17, 19, 24, 0.04);
+  --nbos-shadow-card: 0 1px 2px rgba(17, 19, 24, 0.04), 0 4px 12px rgba(17, 19, 24, 0.03);
+  --nbos-shadow-popover: 0 8px 24px -6px rgba(17, 19, 24, 0.14);
+  --nbos-shadow-frame: 0 14px 36px -14px rgba(17, 19, 24, 0.14);
+  --nbos-focus-ring: 0 0 0 2px #ffffff, 0 0 0 4px #1d4ed8;
+}
+
+[data-theme="dark"] {
+  color-scheme: dark;
+
+  /* Surfaces & Backgrounds */
+  --nbos-bg-canvas: #0b0c0f;
+  --nbos-bg-secondary: #111318;
+  --nbos-surface-1: #14161b;
+  --nbos-surface-2: #1b1e25;
+  --nbos-surface-sunken: #090a0d;
+  --nbos-surface-elevated: #1c1f27;
+
+  /* Dark Obsidian Application Shell Frame */
+  --nbos-shell-bg: #08090b;
+  --nbos-shell-elevated: #16181f;
+  --nbos-shell-border: #232630;
+  --nbos-shell-hover: #191c24;
+  --nbos-shell-active: #20242e;
+  --nbos-shell-ink: #f3f1eb;
+  --nbos-shell-muted: #9399a8;
+  --nbos-shell-badge-bg: #f3efe6;
+  --nbos-shell-badge-ink: #121317;
+
+  /* Curated Soft Operational Tints (Dark Calibrated) */
+  --nbos-tint-ice: #162032;
+  --nbos-tint-ice-border: #243550;
+  --nbos-tint-sage: #14241c;
+  --nbos-tint-sage-border: #213d2e;
+  --nbos-tint-sand: #231e14;
+  --nbos-tint-sand-border: #3b3220;
+  --nbos-tint-slate: #191d27;
+  --nbos-tint-slate-border: #282e3d;
+
+  /* Typography & Ink Hierarchy */
+  --nbos-ink-primary: #f2f1ec;
+  --nbos-ink-secondary: #c1c5cf;
+  --nbos-ink-muted: #9197a5;
+  --nbos-ink-disabled: #646a78;
+
+  /* Hairlines, Borders & Dividers */
+  --nbos-border-subtle: #252831;
+  --nbos-border-strong: #393f4d;
+  --nbos-divider: #22252e;
+
+  /* Interactive States */
+  --nbos-hover-bg: #1f232c;
+  --nbos-active-bg: #272c37;
+  --nbos-selected-bg: #17253e;
+  --nbos-selected-border: #3b82f6;
+  --nbos-disabled-bg: #171920;
+  --nbos-disabled-border: #262933;
+
+  /* Brand Accents */
+  --nbos-accent: #60a5fa;
+  --nbos-accent-hover: #93c5fd;
+  --nbos-accent-contrast: #0b111d;
+  --nbos-accent-tint: #17253e;
+  --nbos-accent-muted: #60a5fa;
+  --nbos-accent-secondary: #94a3b8;
+  --nbos-accent-secondary-tint: #1d222d;
+
+  /* Semantic Status Colors */
+  --nbos-info: #60a5fa;
+  --nbos-info-tint: #17253e;
+  --nbos-info-border: #253b61;
+
+  --nbos-success: #4ade80;
+  --nbos-success-tint: #13281d;
+  --nbos-success-border: #214533;
+
+  --nbos-warning: #f5b95b;
+  --nbos-warning-tint: #2b2110;
+  --nbos-warning-border: #48371a;
+
+  --nbos-danger: #f87171;
+  --nbos-danger-tint: #2e1516;
+  --nbos-danger-border: #522325;
+
+  /* Restrained Elevation & Focus */
+  --nbos-shadow-none: none;
+  --nbos-shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --nbos-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.35), 0 6px 16px rgba(0, 0, 0, 0.25);
+  --nbos-shadow-popover: 0 12px 32px -8px rgba(0, 0, 0, 0.6);
+  --nbos-shadow-frame: 0 18px 40px -16px rgba(0, 0, 0, 0.65);
+  --nbos-focus-ring: 0 0 0 2px #14161b, 0 0 0 4px #60a5fa;
+}
