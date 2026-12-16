@@ -1,155 +1,298 @@
 "use client";
 
+import Link from "next/link";
 import { useState } from "react";
-import { Blocks, Building2, LayoutDashboard, Plug, Users } from "lucide-react";
+import { ArrowRight, Check, Lock, Shield, Users } from "lucide-react";
 
-const ONBOARDING_STEPS = [
+const SETUP_STEPS = [
   {
     step: "01",
-    title: "Create your workspace.",
-    summary:
-      "Register your account and initialize an isolated multi-tenant organization with your industry, timezone, and base reporting currency.",
+    title: "Create an organization.",
     detail:
-      "Each organization receives dedicated UUID scoping, system RBAC roles (Owner, Administrator, Manager, Employee), and an immutable audit trail from day one.",
-    icon: Building2,
+      "Provision your multi-tenant workspace identity, slug, default reporting currency, and timezone. Isolated TenantScopedRepository boundaries initialize immediately.",
   },
   {
     step: "02",
-    title: "Choose your business modules.",
-    summary:
-      "Enable CRM, ERP Core, Finance, Project Management, Task Management, and AI Intelligence—validated against prerequisite dependencies.",
+    title: "Select required modules.",
     detail:
-      "Need to simplify later? Disabling a module removes its routes from navigation cleanly without ever deleting stored tenant records.",
-    icon: Blocks,
+      "Choose only the modules your operations need right now—such as CRM, Finance, Projects, or ERP Core—while NBOS validates prerequisite module links automatically.",
   },
   {
     step: "03",
-    title: "Invite your team.",
-    summary:
-      "Generate organization-scoped invitations assigned to system roles or custom permission matrices tailored to your operational structure.",
+    title: "Invite employees.",
     detail:
-      "Restricted roles never see unauthorized routes or metrics—such as concealing Finance figures from contributors who lack finance.read.",
-    icon: Users,
+      "Add colleagues into your workspace with email verification tokens and assign them to business departments inside your organization directory.",
   },
   {
     step: "04",
-    title: "Connect your tools.",
-    summary:
-      "Configure supported LLM & embedding adapters (Gemini or OpenAI) and inspect integration readiness across your tenant.",
+    title: "Configure roles.",
     detail:
-      "Every adapter reports honest live status (`configured` vs. `disconnected` / `unconfigured`) so teams never mistake scaffolded connectors for active syncs.",
-    icon: Plug,
+      "Start from four built-in system roles (Owner, Admin, Manager, Employee) or craft custom roles spanning 34 server-enforced operational and financial permissions.",
   },
   {
     step: "05",
-    title: "Manage your business from one place.",
-    summary:
-      "Operate across sales pipelines, inventory, invoices, milestones, shared tasks, and grounded AI inside a single cohesive OS shell.",
+    title: "Set up workflows.",
     detail:
-      "Every mutation flows through server-verified business logic and lands in one unified cross-module overview.",
-    icon: LayoutDashboard,
+      "Define catalog SKUs, pipeline stages, invoice numbering, Knowledge collections, and object-level project contributor vs. viewer boundaries.",
+  },
+  {
+    step: "06",
+    title: "Start managing operations.",
+    detail:
+      "Operate across sales, inventory, invoicing, project milestones, and permission-scoped AI summaries from one coherent interface.",
   },
 ] as const;
 
+type ConfigModuleKey = "tasks" | "erp_core" | "crm" | "finance" | "projects" | "ai_assistant";
+
+const CONFIGURABLE_MODULES: readonly {
+  key: ConfigModuleKey;
+  label: string;
+  requires: readonly ConfigModuleKey[];
+}[] = [
+  { key: "tasks", label: "Task Management", requires: [] },
+  { key: "erp_core", label: "ERP Core", requires: [] },
+  { key: "crm", label: "CRM Pipeline", requires: ["tasks", "erp_core"] },
+  { key: "finance", label: "Finance Invoicing", requires: ["erp_core"] },
+  { key: "projects", label: "Project Management", requires: ["tasks"] },
+  { key: "ai_assistant", label: "AI Business Assistant", requires: [] },
+];
+
 export function OnboardingJourneySection() {
-  const [activeIndex, setActiveIndex] = useState(0);
-  const current = ONBOARDING_STEPS[activeIndex] ?? ONBOARDING_STEPS[0];
+  const [activeStep, setActiveStep] = useState(0);
+  const [enabledModules, setEnabledModules] = useState<ConfigModuleKey[]>([
+    "tasks",
+    "erp_core",
+    "crm",
+  ]);
+
+  const toggleModule = (modKey: ConfigModuleKey) => {
+    setEnabledModules((prev) => {
+      const exists = prev.includes(modKey);
+      if (exists) {
+        // Also disable dependents when removing a prerequisite
+        const dependents = CONFIGURABLE_MODULES.filter((m) =>
+          m.requires.includes(modKey)
+        ).map((m) => m.key);
+        return prev.filter((k) => k !== modKey && !dependents.includes(k));
+      }
+      const target = CONFIGURABLE_MODULES.find((m) => m.key === modKey);
+      const next = new Set(prev);
+      next.add(modKey);
+      target?.requires.forEach((req) => next.add(req));
+      return Array.from(next);
+    });
+  };
 
   return (
-    <section
-      id="how-it-works"
-      className="border-b border-[var(--nbos-border-subtle)] bg-[var(--nbos-bg-canvas)] py-16 sm:py-24"
-    >
-      <div className="mx-auto max-w-7xl px-4 sm:px-6 lg:px-8">
-        <div className="max-w-2xl space-y-3">
-          <p className="nbos-mono text-xs font-medium uppercase tracking-[0.08em] text-[var(--nbos-accent)]">
-            HOW NBOS WORKS
-          </p>
-          <h2 className="text-3xl font-extrabold tracking-[-0.03em] text-[var(--nbos-ink-primary)] sm:text-4xl">
-            From zero to a unified operating system in five deliberate steps.
-          </h2>
-        </div>
+    <>
+      {/* Section F — Configurable Workspace */}
+      <section
+        id="how-it-works"
+        aria-labelledby="configurable-heading"
+        className="border-b border-[var(--nbos-border-subtle)] bg-[var(--nbos-bg-canvas)] py-16 sm:py-24"
+      >
+        <div className="mx-auto max-w-[var(--nbos-container-marketing)] px-5 sm:px-8">
+          <div className="max-w-3xl">
+            <p className="nbos-label text-[var(--nbos-accent)]">Configurable Operating System</p>
+            <h2 id="configurable-heading" className="nbos-display-lg mt-3">
+              Adopt only the modules your business operates today.
+            </h2>
+            <p className="mt-4 text-[15px] leading-relaxed text-[var(--nbos-ink-secondary)]">
+              One platform adapts to different businesses. Turn modules on cleanly during onboarding
+              or evolve your configuration later without migrating databases.
+            </p>
+          </div>
 
-        <div className="mt-12 grid gap-8 lg:grid-cols-12 lg:items-start">
-          {/* Interactive Step Rail */}
-          <div className="divide-y divide-[var(--nbos-border-subtle)] overflow-hidden rounded-[var(--nbos-radius-lg)] border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] lg:col-span-7">
-            {ONBOARDING_STEPS.map((item, idx) => {
-              const selected = idx === activeIndex;
-              return (
-                <button
-                  key={item.step}
-                  type="button"
-                  onClick={() => setActiveIndex(idx)}
-                  className={`nbos-focusable flex w-full items-start gap-4 p-5 text-left transition-colors cursor-pointer ${
-                    selected
-                      ? "bg-[var(--nbos-tint-ice)]"
-                      : "hover:bg-[var(--nbos-surface-2)]/60"
-                  }`}
-                >
-                  <span
-                    className={`nbos-mono inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-[8px] text-xs font-bold ${
-                      selected
-                        ? "bg-[var(--nbos-accent)] text-[var(--nbos-accent-contrast)]"
-                        : "bg-[var(--nbos-surface-2)] text-[var(--nbos-ink-secondary)]"
+          <div className="mt-10 grid grid-cols-1 gap-8 lg:grid-cols-12">
+            {/* 6-step sequence selector */}
+            <div className="space-y-2 lg:col-span-6">
+              {SETUP_STEPS.map((item, idx) => {
+                const isSelected = idx === activeStep;
+                return (
+                  <button
+                    key={item.step}
+                    type="button"
+                    onClick={() => setActiveStep(idx)}
+                    className={`w-full rounded-[var(--nbos-radius-md)] border p-4 text-left transition-all ${
+                      isSelected
+                        ? "border-[var(--nbos-accent)] bg-[var(--nbos-surface-1)] shadow-[var(--nbos-shadow-card)]"
+                        : "border-[var(--nbos-border-subtle)] bg-[var(--nbos-bg-canvas)] hover:border-[var(--nbos-border-strong)] hover:bg-[var(--nbos-surface-1)]"
                     }`}
                   >
-                    {item.step}
-                  </span>
-                  <div className="space-y-1">
-                    <h3 className="text-sm font-bold text-[var(--nbos-ink-primary)] sm:text-base">
-                      {item.title}
-                    </h3>
-                    <p className="text-xs leading-relaxed text-[var(--nbos-ink-secondary)]">
-                      {item.summary}
-                    </p>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-
-          {/* Right Step Spotlight */}
-          <div className="rounded-[var(--nbos-radius-xl)] border border-[var(--nbos-shell-border)] bg-[var(--nbos-shell-bg)] p-7 text-[var(--nbos-shell-ink)] shadow-[var(--nbos-shadow-frame)] lg:col-span-5">
-            <div className="flex items-center justify-between border-b border-[var(--nbos-shell-border)] pb-4">
-              <span className="nbos-mono text-xs font-semibold text-[var(--nbos-accent-muted)]">
-                STEP {current.step} OF 05
-              </span>
-              <span className="inline-flex h-9 w-9 items-center justify-center rounded-[8px] bg-[var(--nbos-shell-badge-bg)] text-[var(--nbos-shell-badge-ink)]">
-                <current.icon className="h-4 w-4" />
-              </span>
+                    <div className="flex items-center justify-between gap-3">
+                      <div className="flex items-center gap-3">
+                        <span
+                          className={`nbos-mono text-xs font-bold ${
+                            isSelected ? "text-[var(--nbos-accent)]" : "text-[var(--nbos-ink-muted)]"
+                          }`}
+                        >
+                          {item.step}
+                        </span>{" "}
+                        <span className="text-sm font-bold text-[var(--nbos-ink-primary)]">
+                          {item.title}
+                        </span>
+                      </div>
+                      <span className="nbos-mono text-[10px] font-semibold uppercase text-[var(--nbos-ink-muted)]">
+                        {isSelected ? `STEP ${item.step} OF 06` : "Select"}
+                      </span>
+                    </div>
+                    {isSelected && (
+                      <p className="mt-2.5 pl-7 text-[13px] leading-relaxed text-[var(--nbos-ink-secondary)]">
+                        {item.detail}
+                      </p>
+                    )}
+                  </button>
+                );
+              })}
             </div>
 
-            <h3 className="mt-6 text-2xl font-extrabold tracking-[-0.02em]">
-              {current.title}
-            </h3>
-            <p className="mt-3 text-sm leading-relaxed text-[var(--nbos-shell-muted)]">
-              {current.summary}
-            </p>
-            <div className="mt-5 rounded-[var(--nbos-radius-md)] border border-[var(--nbos-shell-border)] bg-[var(--nbos-shell-elevated)] p-4">
-              <p className="nbos-mono text-[10px] font-semibold uppercase tracking-[0.06em] text-[var(--nbos-accent-muted)]">
-                PLATFORM GUARANTEE
-              </p>
-              <p className="mt-1.5 text-xs leading-relaxed text-[var(--nbos-shell-ink)]">
-                {current.detail}
-              </p>
-            </div>
+            {/* Interactive Module Prerequisite Configurator Preview */}
+            <div className="rounded-[var(--nbos-radius-xl)] border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] p-6 shadow-[var(--nbos-shadow-card)] sm:p-7 lg:col-span-6">
+              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[var(--nbos-divider)] pb-4">
+                <div>
+                  <p className="nbos-label text-[10px] text-[var(--nbos-accent)]">
+                    Interactive Module Configurator
+                  </p>
+                  <h3 className="mt-1 text-base font-bold text-[var(--nbos-ink-primary)]">
+                    Test dependency-safe module selection
+                  </h3>
+                </div>
+                <span className="nbos-mono rounded-[var(--nbos-radius-xs)] bg-[var(--nbos-surface-2)] px-2.5 py-1 text-[11px] font-semibold text-[var(--nbos-ink-primary)]">
+                  {enabledModules.length} / 6 Active
+                </span>
+              </div>
 
-            {/* Step progress bar */}
-            <div className="mt-6 flex items-center gap-1.5">
-              {ONBOARDING_STEPS.map((s, idx) => (
-                <span
-                  key={s.step}
-                  className={`h-1.5 flex-1 rounded-full transition-colors ${
-                    idx <= activeIndex
-                      ? "bg-[var(--nbos-accent-muted)]"
-                      : "bg-[var(--nbos-shell-border)]"
-                  }`}
-                />
-              ))}
+              <div className="mt-5 grid grid-cols-1 gap-2.5 sm:grid-cols-2">
+                {CONFIGURABLE_MODULES.map((mod) => {
+                  const active = enabledModules.includes(mod.key);
+                  return (
+                    <button
+                      key={mod.key}
+                      type="button"
+                      onClick={() => toggleModule(mod.key)}
+                      aria-pressed={active}
+                      className={`flex items-start justify-between gap-2 rounded-[var(--nbos-radius-md)] border p-3.5 text-left transition-colors ${
+                        active
+                          ? "border-[var(--nbos-accent)] bg-[var(--nbos-selected-bg)]"
+                          : "border-[var(--nbos-border-subtle)] bg-[var(--nbos-bg-canvas)] hover:border-[var(--nbos-border-strong)]"
+                      }`}
+                    >
+                      <div>
+                        <p className="text-xs font-bold text-[var(--nbos-ink-primary)]">
+                          {mod.label}
+                        </p>
+                        <p className="mt-1 text-[10.5px] text-[var(--nbos-ink-muted)]">
+                          {mod.requires.length > 0
+                            ? `Requires: ${mod.requires.join(" + ")}`
+                            : "Independent module"}
+                        </p>
+                      </div>
+                      <span
+                        className={`mt-0.5 inline-flex h-5 w-5 shrink-0 items-center justify-center rounded-[var(--nbos-radius-xs)] border ${
+                          active
+                            ? "border-[var(--nbos-accent)] bg-[var(--nbos-accent)] text-[var(--nbos-accent-contrast)]"
+                            : "border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)]"
+                        }`}
+                      >
+                        {active && <Check className="h-3.5 w-3.5" aria-hidden="true" />}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+
+              <div className="mt-5 rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-bg-canvas)] p-4 text-xs text-[var(--nbos-ink-secondary)]">
+                <p className="font-bold text-[var(--nbos-ink-primary)]">
+                  Backend Dependency Validation Active
+                </p>
+                <p className="mt-1 leading-relaxed">
+                  Toggling <strong>CRM</strong> or <strong>Finance</strong> automatically satisfies
+                  prerequisite links in FastAPI so customer records and task assignments stay
+                  referentially intact.
+                </p>
+              </div>
+
+              <div className="mt-5 flex flex-wrap items-center justify-between gap-3 pt-1">
+                <Link
+                  href="/solutions"
+                  className="text-xs font-bold text-[var(--nbos-accent)] hover:underline"
+                >
+                  See recommended business presets →
+                </Link>
+                <Link
+                  href="/register"
+                  className="inline-flex h-9 items-center gap-1.5 rounded-[var(--nbos-radius-sm)] bg-[var(--nbos-ink-primary)] px-4 text-xs font-bold text-[var(--nbos-surface-1)] transition-colors hover:bg-[var(--nbos-accent)]"
+                >
+                  <span>Initialize workspace</span>
+                  <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+                </Link>
+              </div>
             </div>
           </div>
         </div>
-      </div>
-    </section>
+      </section>
+
+      {/* Section H — Team & Collaboration */}
+      <section
+        aria-labelledby="collaboration-heading"
+        className="border-b border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] py-16 sm:py-20"
+      >
+        <div className="mx-auto max-w-[var(--nbos-container-marketing)] px-5 sm:px-8">
+          <div className="grid grid-cols-1 items-center gap-10 lg:grid-cols-12">
+            <div className="lg:col-span-5">
+              <p className="nbos-label text-[var(--nbos-accent)]">Team &amp; Access Control</p>
+              <h2 id="collaboration-heading" className="nbos-display-lg mt-3">
+                Teams collaborate inside verified boundaries.
+              </h2>
+              <p className="mt-4 text-[15px] leading-relaxed text-[var(--nbos-ink-secondary)]">
+                Each employee works within the same organization ledger while seeing only the
+                modules, financial scopes, and projects permitted by server-side RBAC policy.
+              </p>
+              <Link
+                href="/platform#rbac"
+                className="mt-5 inline-flex items-center gap-1.5 text-xs font-bold text-[var(--nbos-accent)] hover:underline"
+              >
+                <span>Inspect the 34-permission matrix</span>
+                <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            </div>
+
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-3 lg:col-span-7">
+              <div className="rounded-[var(--nbos-radius-lg)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-bg-canvas)] p-5">
+                <Users className="h-5 w-5 text-[var(--nbos-accent)]" aria-hidden="true" />
+                <h3 className="mt-3 text-sm font-bold text-[var(--nbos-ink-primary)]">
+                  4 Built-in + Custom Roles
+                </h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-[var(--nbos-ink-secondary)]">
+                  Owner, Admin, Manager, and Employee defaults plus granular role builders across
+                  CRM, ERP, Finance, Projects, and AI.
+                </p>
+              </div>
+              <div className="rounded-[var(--nbos-radius-lg)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-bg-canvas)] p-5">
+                <Lock className="h-5 w-5 text-[var(--nbos-accent)]" aria-hidden="true" />
+                <h3 className="mt-3 text-sm font-bold text-[var(--nbos-ink-primary)]">
+                  Object-Level Projects
+                </h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-[var(--nbos-ink-secondary)]">
+                  Assign members as Project Lead, Contributor, or Viewer—filtering task actions and
+                  visibility cleanly on every request.
+                </p>
+              </div>
+              <div className="rounded-[var(--nbos-radius-lg)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-bg-canvas)] p-5">
+                <Shield className="h-5 w-5 text-[var(--nbos-accent)]" aria-hidden="true" />
+                <h3 className="mt-3 text-sm font-bold text-[var(--nbos-ink-primary)]">
+                  Immutable Audit Feed
+                </h3>
+                <p className="mt-1.5 text-xs leading-relaxed text-[var(--nbos-ink-secondary)]">
+                  Role edits, permission denials, lead conversions, invoices, and approvals emit
+                  attributed organization activity events.
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </>
   );
 }

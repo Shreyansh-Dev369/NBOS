@@ -124,7 +124,7 @@ describe("Redesigned NBOS Marketing & New Workspace Views", () => {
 
     expect(
       screen.getByRole("heading", {
-        name: /your entire business, operating as one\./i,
+        name: /everything in your business\. finally connected\./i,
       })
     ).toBeInTheDocument();
     expect(
@@ -135,13 +135,11 @@ describe("Redesigned NBOS Marketing & New Workspace Views", () => {
 
     // Switch module showcase tab to Finance
     fireEvent.click(screen.getByRole("tab", { name: "Finance" }));
-    expect(
-      screen.getByText(/INV-0001 · Multi-line Customer Invoice/i)
-    ).toBeInTheDocument();
+    expect(screen.getByText(/Finance Invoicing & Settlements/i)).toBeInTheDocument();
 
     // Switch onboarding journey step
-    fireEvent.click(screen.getByRole("button", { name: /03 Invite your team\./i }));
-    expect(screen.getByText(/STEP 03 OF 05/i)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole("button", { name: /03 Invite employees\./i }));
+    expect(screen.getByText(/STEP 03 OF 06/i)).toBeInTheDocument();
   });
 
   it("renders AreaTrendChart empty state and interactive data points", () => {

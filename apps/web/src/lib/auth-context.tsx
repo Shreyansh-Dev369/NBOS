@@ -71,7 +71,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     if (sessionResolvedRef.current) return;
     let cancelled = false;
     const isPublicUnauthSurface =
-      pathname === "/" || pathname === "/login" || pathname === "/register";
+      !pathname.startsWith("/app") && !pathname.startsWith("/onboarding");
     const hasSessionCookie =
       typeof document !== "undefined" &&
       document.cookie.includes("nbos_csrf_token=");
