@@ -5,6 +5,7 @@ import { AppShell } from "@/components/shell/app-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
+import { MetricStrip } from "@/components/ui/metric-card";
 import { ErrorState, LoadingState } from "@/components/ui/state-view";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
@@ -61,72 +62,85 @@ export default function ModulesPage() {
 
   const canConfigure = hasPermission("modules.configure");
   const displayError = mutationError ?? error;
+  const enabledCount = modules.filter((m) => m.enabled).length;
 
   return (
     <AppShell
       title="Module Configuration"
       subtitle="Persistent per-organization module registry with prerequisite verification and data preservation."
     >
-      {displayError && (
-        <div className="mb-5">
+      <div className="space-y-6">
+        {displayError && (
           <ErrorState title="Module configuration error" message={displayError} />
-        </div>
-      )}
+        )}
 
-      {loading ? (
-        <LoadingState />
-      ) : (
-        <div className="divide-y divide-[var(--nbos-border-subtle)] border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)]">
-          {modules.map((mod) => (
-            <div
-              key={mod.code}
-              className="flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center"
-            >
-              <div className="space-y-1.5">
-                <div className="flex flex-wrap items-center gap-2">
-                  <h2 className="text-sm font-semibold">{mod.name}</h2>
-                  <span className="nbos-mono text-xs text-[var(--nbos-ink-muted)]">
-                    {mod.code}
-                  </span>
-                  <Badge tone={mod.enabled ? "success" : "neutral"}>
-                    {mod.enabled ? "Enabled" : "Disabled"}
-                  </Badge>
-                </div>
-                <p className="max-w-2xl text-xs text-[var(--nbos-ink-secondary)]">
-                  {mod.summary}
-                </p>
-                {mod.depends_on.length > 0 && (
-                  <p className="text-[11px] text-[var(--nbos-ink-muted)]">
-                    Prerequisite module(s):{" "}
-                    <span className="nbos-mono">{mod.depends_on.join(", ")}</span>
+        <MetricStrip
+          columnsClass="sm:grid-cols-3"
+          items={[
+            { label: "Available Modules", value: modules.length },
+            { label: "Active in Workspace", value: enabledCount, tone: "success" },
+            {
+              label: "Access Control",
+              value: canConfigure ? "Configurable" : "Read only",
+            },
+          ]}
+        />
+
+        {loading ? (
+          <LoadingState />
+        ) : (
+          <div className="divide-y divide-[var(--nbos-border-subtle)] overflow-hidden rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] shadow-[var(--nbos-shadow-card)]">
+            {modules.map((mod) => (
+              <div
+                key={mod.code}
+                className="flex flex-col justify-between gap-4 p-5 sm:flex-row sm:items-center"
+              >
+                <div className="space-y-1.5">
+                  <div className="flex flex-wrap items-center gap-2">
+                    <h2 className="text-sm font-bold">{mod.name}</h2>
+                    <span className="nbos-mono text-xs text-[var(--nbos-ink-muted)]">
+                      {mod.code}
+                    </span>
+                    <Badge tone={mod.enabled ? "success" : "neutral"}>
+                      {mod.enabled ? "Enabled" : "Disabled"}
+                    </Badge>
+                  </div>
+                  <p className="max-w-2xl text-xs text-[var(--nbos-ink-secondary)]">
+                    {mod.summary}
                   </p>
-                )}
-              </div>
+                  {mod.depends_on.length > 0 && (
+                    <p className="text-[11px] text-[var(--nbos-ink-muted)]">
+                      Prerequisite module(s):{" "}
+                      <span className="nbos-mono">{mod.depends_on.join(", ")}</span>
+                    </p>
+                  )}
+                </div>
 
-              <div className="flex items-center gap-2">
-                {canConfigure ? (
-                  <Button
-                    variant={mod.enabled ? "secondary" : "primary"}
-                    size="sm"
-                    loading={busyCode === mod.code}
-                    onClick={() => {
-                      if (mod.enabled) {
-                        setPendingToggle(mod);
-                      } else {
-                        void applyModuleToggle(mod, true);
-                      }
-                    }}
-                  >
-                    {mod.enabled ? "Disable module" : "Enable module"}
-                  </Button>
-                ) : (
-                  <Badge tone="neutral">Read only</Badge>
-                )}
+                <div className="flex items-center gap-2">
+                  {canConfigure ? (
+                    <Button
+                      variant={mod.enabled ? "secondary" : "primary"}
+                      size="sm"
+                      loading={busyCode === mod.code}
+                      onClick={() => {
+                        if (mod.enabled) {
+                          setPendingToggle(mod);
+                        } else {
+                          void applyModuleToggle(mod, true);
+                        }
+                      }}
+                    >
+                      {mod.enabled ? "Disable module" : "Enable module"}
+                    </Button>
+                  ) : (
+                    <Badge tone="neutral">Read only</Badge>
+                  )}
+                </div>
               </div>
-            </div>
-          ))}
-        </div>
-      )}
+            ))}
+          </div>
+        )}
+      </div>
 
       <Dialog
         open={Boolean(pendingToggle)}

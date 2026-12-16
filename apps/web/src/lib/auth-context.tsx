@@ -1,11 +1,13 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import {
   createContext,
   useCallback,
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from "react";
@@ -34,14 +36,17 @@ interface AuthContextValue {
 const AuthContext = createContext<AuthContextValue | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
+  const pathname = usePathname();
   const [loading, setLoading] = useState(true);
   const [user, setUser] = useState<UserSummary | null>(null);
   const [memberships, setMemberships] = useState<MembershipSummary[]>([]);
   const [activeOrgId, setActiveOrgId] = useState<string | null>(null);
+  const sessionResolvedRef = useRef(false);
 
   const refreshMe = useCallback(async () => {
     try {
       const data = await apiFetch<AuthMeResponse>("/api/v1/auth/me");
+      sessionResolvedRef.current = true;
       setUser(data.user);
       setMemberships(data.memberships);
       const fallbackOrg = data.memberships[0]?.organization_id ?? null;
@@ -52,6 +57,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
         : fallbackOrg;
       setActiveOrgId(validActive);
     } catch {
+      sessionResolvedRef.current = true;
       setUser(null);
       setMemberships([]);
       setActiveOrgId(null);
@@ -62,7 +68,24 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, []);
 
   useEffect(() => {
+    if (sessionResolvedRef.current) return;
     let cancelled = false;
+    const isPublicUnauthSurface =
+      pathname === "/" || pathname === "/login" || pathname === "/register";
+    const hasSessionCookie =
+      typeof document !== "undefined" &&
+      document.cookie.includes("nbos_csrf_token=");
+
+    if (isPublicUnauthSurface && !hasSessionCookie) {
+      queueMicrotask(() => {
+        if (!cancelled) setLoading(false);
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    sessionResolvedRef.current = true;
     apiFetch<AuthMeResponse>("/api/v1/auth/me")
       .then((data) => {
         if (cancelled) return;
@@ -88,9 +111,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
-  }, []);
+  }, [pathname]);
 
   const applyAuthSession = useCallback((session: AuthSessionResponse) => {
+    sessionResolvedRef.current = true;
     setInMemoryToken(session.access_token);
     setUser(session.user);
     setMemberships(session.memberships);

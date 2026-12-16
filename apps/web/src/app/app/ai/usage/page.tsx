@@ -7,7 +7,10 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DataTable, type TableColumn } from "@/components/ui/data-table";
 import { FormField, Input } from "@/components/ui/form-field";
+import { MetricStrip } from "@/components/ui/metric-card";
+import { PagePanel } from "@/components/ui/page-panel";
 import { ErrorState, LoadingState } from "@/components/ui/state-view";
+import { AreaTrendChart } from "@/components/ui/trend-chart";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useAsyncResource } from "@/lib/use-async-resource";
@@ -90,7 +93,7 @@ export default function AIUsagePage() {
       header: "Feature / Action",
       render: (r) => (
         <div>
-          <p className="text-xs font-medium">{r.request_type}</p>
+          <p className="text-xs font-semibold">{r.request_type}</p>
           <p className="nbos-mono text-[11px] text-[var(--nbos-ink-muted)]">
             {r.action_type}
           </p>
@@ -128,6 +131,13 @@ export default function AIUsagePage() {
   ];
 
   const s = data.summary;
+  const dailyPoints = (s?.daily_series ?? []).map((d) => ({
+    label: d.date,
+    value: d.total_tokens,
+    secondaryValue: d.requests,
+    displayValue: `${d.total_tokens} tok`,
+    secondaryDisplay: `${d.requests} req`,
+  }));
 
   return (
     <AppShell
@@ -164,181 +174,159 @@ export default function AIUsagePage() {
         <LoadingState label="Loading recorded AI usage..." />
       ) : s ? (
         <div className="space-y-6">
-          <section className="grid divide-y divide-[var(--nbos-border-subtle)] border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] sm:grid-cols-5 sm:divide-x sm:divide-y-0">
-            <div className="p-4">
-              <p className="text-[11px] uppercase text-[var(--nbos-ink-muted)]">
-                Requests ({s.days}d)
-              </p>
-              <p className="nbos-num mt-1 text-xl font-semibold">
-                {s.total_requests}
-              </p>
-              <p className="text-[11px] text-[var(--nbos-ink-muted)]">
-                {s.current_24h_requests} in last 24h
-              </p>
-            </div>
-            <div className="p-4">
-              <p className="text-[11px] uppercase text-[var(--nbos-ink-muted)]">
-                Total Tokens ({s.days}d)
-              </p>
-              <p className="nbos-num mt-1 text-xl font-semibold">
-                {s.total_tokens}
-              </p>
-              <p className="text-[11px] text-[var(--nbos-ink-muted)]">
-                {s.total_input_tokens} in / {s.total_output_tokens} out
-              </p>
-            </div>
-            <div className="p-4">
-              <p className="text-[11px] uppercase text-[var(--nbos-ink-muted)]">
-                Month-to-Date Tokens
-              </p>
-              <p className="nbos-num mt-1 text-xl font-semibold">
-                {s.current_month_tokens}
-              </p>
-              <p className="text-[11px] text-[var(--nbos-ink-muted)]">
-                {s.policy.monthly_token_limit
+          <MetricStrip
+            columnsClass="sm:grid-cols-5"
+            items={[
+              {
+                label: `Requests (${s.days}d)`,
+                value: s.total_requests,
+                hint: `${s.current_24h_requests} in last 24h`,
+              },
+              {
+                label: `Total Tokens (${s.days}d)`,
+                value: s.total_tokens,
+                hint: `${s.total_input_tokens} in / ${s.total_output_tokens} out`,
+              },
+              {
+                label: "Month-to-Date Tokens",
+                value: s.current_month_tokens,
+                hint: s.policy.monthly_token_limit
                   ? `Limit: ${s.policy.monthly_token_limit}`
-                  : "No monthly cap configured"}
-              </p>
-            </div>
-            <div className="p-4">
-              <p className="text-[11px] uppercase text-[var(--nbos-ink-muted)]">
-                Failure Rate
-              </p>
-              <p className="nbos-num mt-1 text-xl font-semibold">
-                {s.failure_rate_percent}%
-              </p>
-              <p className="text-[11px] text-[var(--nbos-ink-muted)]">
-                {s.failed_requests} failed of {s.total_requests}
-              </p>
-            </div>
-            <div className="p-4">
-              <p className="text-[11px] uppercase text-[var(--nbos-ink-muted)]">
-                Estimated Cost
-              </p>
-              <p className="nbos-mono mt-1 text-xl font-semibold">
-                ${Number(s.total_estimated_cost_usd).toFixed(4)}
-              </p>
-              <p className="text-[11px] text-[var(--nbos-ink-muted)]">
-                Computed for known model tariffs only
-              </p>
-            </div>
-          </section>
+                  : "No monthly cap configured",
+              },
+              {
+                label: "Failure Rate",
+                value: `${s.failure_rate_percent}%`,
+                hint: `${s.failed_requests} failed of ${s.total_requests}`,
+                tone: s.failed_requests > 0 ? "warning" : "default",
+              },
+              {
+                label: "Estimated Cost",
+                value: `$${Number(s.total_estimated_cost_usd).toFixed(4)}`,
+                hint: "Known model tariffs only",
+              },
+            ]}
+          />
+
+          {dailyPoints.length > 0 && (
+            <PagePanel title={`Daily Token & Request Telemetry (${s.days}d)`}>
+              <AreaTrendChart
+                points={dailyPoints}
+                primaryLabel="Tokens"
+                secondaryLabel="Requests"
+              />
+            </PagePanel>
+          )}
 
           <div className="grid gap-6 lg:grid-cols-12">
-            <section className="rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-5 lg:col-span-6">
-              <h2 className="mb-3 text-sm font-semibold">
-                Breakdown by Provider & Feature
-              </h2>
-              <div className="space-y-4 text-xs">
-                <div>
-                  <p className="mb-1.5 text-[11px] font-medium uppercase text-[var(--nbos-ink-muted)]">
-                    By Provider
-                  </p>
-                  {s.by_provider.length === 0 ? (
-                    <p className="text-[var(--nbos-ink-muted)]">No records.</p>
-                  ) : (
-                    <div className="divide-y divide-[var(--nbos-border-subtle)] border border-[var(--nbos-border-subtle)]">
-                      {s.by_provider.map((row) => (
-                        <div
-                          key={row.key}
-                          className="flex items-center justify-between px-3 py-2"
-                        >
-                          <span className="nbos-mono font-medium">{row.key}</span>
-                          <span className="nbos-mono">
-                            {row.requests} req · {row.total_tokens} tok ·{" "}
-                            {row.failed_requests} err
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-
-                <div>
-                  <p className="mb-1.5 text-[11px] font-medium uppercase text-[var(--nbos-ink-muted)]">
-                    By Capability
-                  </p>
-                  {s.by_feature.length === 0 ? (
-                    <p className="text-[var(--nbos-ink-muted)]">No records.</p>
-                  ) : (
-                    <div className="divide-y divide-[var(--nbos-border-subtle)] border border-[var(--nbos-border-subtle)]">
-                      {s.by_feature.map((row) => (
-                        <div
-                          key={row.key}
-                          className="flex items-center justify-between px-3 py-2"
-                        >
-                          <span className="font-medium">{row.key}</span>
-                          <span className="nbos-mono">
-                            {row.requests} req · {row.total_tokens} tok
-                          </span>
-                        </div>
-                      ))}
-                    </div>
-                  )}
-                </div>
-              </div>
-            </section>
-
-            <section className="rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-5 lg:col-span-6">
-              <h2 className="mb-2 text-sm font-semibold">
-                Organization Usage Limits
-              </h2>
-              <p className="mb-4 text-xs text-[var(--nbos-ink-muted)]">
-                Active Limits — Daily:{" "}
-                <strong>
-                  {s.policy.daily_request_limit ?? "Unlimited"}
-                </strong>{" "}
-                · Monthly tokens:{" "}
-                <strong>
-                  {s.policy.monthly_token_limit ?? "Unlimited"}
-                </strong>
-              </p>
-              {canSetPolicy ? (
-                <form onSubmit={savePolicy} className="space-y-3">
-                  <div className="grid gap-3 sm:grid-cols-2">
-                    <FormField
-                      label="Daily Request Limit"
-                      htmlFor="pol-daily"
-                      hint="Leave blank for unlimited"
-                    >
-                      <Input
-                        id="pol-daily"
-                        type="number"
-                        min="1"
-                        value={dailyLimit}
-                        onChange={(e) => setDailyLimit(e.target.value)}
-                        placeholder={String(s.policy.daily_request_limit ?? "")}
-                      />
-                    </FormField>
-                    <FormField
-                      label="Monthly Token Budget"
-                      htmlFor="pol-monthly"
-                      hint="Leave blank for unlimited"
-                    >
-                      <Input
-                        id="pol-monthly"
-                        type="number"
-                        min="100"
-                        value={monthlyLimit}
-                        onChange={(e) => setMonthlyLimit(e.target.value)}
-                        placeholder={String(s.policy.monthly_token_limit ?? "")}
-                      />
-                    </FormField>
+            <div className="lg:col-span-6">
+              <PagePanel title="Breakdown by Provider & Feature">
+                <div className="space-y-4 text-xs">
+                  <div>
+                    <p className="mb-1.5 text-[11px] font-semibold uppercase text-[var(--nbos-ink-muted)]">
+                      By Provider
+                    </p>
+                    {s.by_provider.length === 0 ? (
+                      <p className="text-[var(--nbos-ink-muted)]">No records.</p>
+                    ) : (
+                      <div className="divide-y divide-[var(--nbos-border-subtle)] rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-subtle)]">
+                        {s.by_provider.map((row) => (
+                          <div
+                            key={row.key}
+                            className="flex items-center justify-between px-3 py-2.5"
+                          >
+                            <span className="nbos-mono font-semibold">
+                              {row.key}
+                            </span>
+                            <span className="nbos-mono">
+                              {row.requests} req · {row.total_tokens} tok ·{" "}
+                              {row.failed_requests} err
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
                   </div>
-                  <Button type="submit" size="sm" loading={busy}>
-                    Save usage policy
-                  </Button>
-                </form>
-              ) : (
-                <p className="text-xs text-[var(--nbos-ink-muted)]">
-                  Requires `ai.approve` permission to adjust organization quota limits.
-                </p>
-              )}
-            </section>
+
+                  <div>
+                    <p className="mb-1.5 text-[11px] font-semibold uppercase text-[var(--nbos-ink-muted)]">
+                      By Capability
+                    </p>
+                    {s.by_feature.length === 0 ? (
+                      <p className="text-[var(--nbos-ink-muted)]">No records.</p>
+                    ) : (
+                      <div className="divide-y divide-[var(--nbos-border-subtle)] rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-subtle)]">
+                        {s.by_feature.map((row) => (
+                          <div
+                            key={row.key}
+                            className="flex items-center justify-between px-3 py-2.5"
+                          >
+                            <span className="font-semibold">{row.key}</span>
+                            <span className="nbos-mono">
+                              {row.requests} req · {row.total_tokens} tok
+                            </span>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </div>
+              </PagePanel>
+            </div>
+
+            <div className="lg:col-span-6">
+              <PagePanel
+                title="Organization Usage Limits"
+                subtitle={`Active Limits — Daily: ${s.policy.daily_request_limit ?? "Unlimited"} · Monthly tokens: ${s.policy.monthly_token_limit ?? "Unlimited"}`}
+              >
+                {canSetPolicy ? (
+                  <form onSubmit={savePolicy} className="space-y-3">
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <FormField
+                        label="Daily Request Limit"
+                        htmlFor="pol-daily"
+                        hint="Leave blank for unlimited"
+                      >
+                        <Input
+                          id="pol-daily"
+                          type="number"
+                          min="1"
+                          value={dailyLimit}
+                          onChange={(e) => setDailyLimit(e.target.value)}
+                          placeholder={String(s.policy.daily_request_limit ?? "")}
+                        />
+                      </FormField>
+                      <FormField
+                        label="Monthly Token Budget"
+                        htmlFor="pol-monthly"
+                        hint="Leave blank for unlimited"
+                      >
+                        <Input
+                          id="pol-monthly"
+                          type="number"
+                          min="100"
+                          value={monthlyLimit}
+                          onChange={(e) => setMonthlyLimit(e.target.value)}
+                          placeholder={String(s.policy.monthly_token_limit ?? "")}
+                        />
+                      </FormField>
+                    </div>
+                    <Button type="submit" size="sm" loading={busy}>
+                      Save usage policy
+                    </Button>
+                  </form>
+                ) : (
+                  <p className="text-xs text-[var(--nbos-ink-muted)]">
+                    Requires `ai.approve` permission to adjust organization quota
+                    limits.
+                  </p>
+                )}
+              </PagePanel>
+            </div>
           </div>
 
           <section className="space-y-3">
-            <h2 className="text-sm font-semibold uppercase tracking-[0.05em] text-[var(--nbos-ink-secondary)]">
+            <h2 className="text-sm font-bold uppercase tracking-[0.05em] text-[var(--nbos-ink-secondary)]">
               Recent Execution Ledger ({data.executions.length})
             </h2>
             <DataTable

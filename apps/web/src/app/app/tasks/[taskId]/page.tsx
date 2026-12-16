@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { FormField, Input, Select, Textarea } from "@/components/ui/form-field";
+import { PagePanel } from "@/components/ui/page-panel";
 import { ErrorState, LoadingState } from "@/components/ui/state-view";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
@@ -201,7 +202,7 @@ export default function TaskDetailPage() {
         <div className="flex items-center gap-2">
           <Link
             href="/app/tasks"
-            className="inline-flex items-center gap-1.5 text-xs font-medium text-[var(--nbos-accent)] hover:underline"
+            className="inline-flex h-8 items-center gap-1.5 rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] px-3 text-xs font-semibold text-[var(--nbos-ink-secondary)] hover:bg-[var(--nbos-surface-2)]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             All tasks
@@ -233,231 +234,228 @@ export default function TaskDetailPage() {
           )}
 
           <div className="grid gap-6 lg:grid-cols-12">
-            {/* Left: Specification & Comments */}
             <div className="space-y-6 lg:col-span-7">
-              <form
-                key={task.updated_at}
-                onSubmit={(e) => void onSaveEdits(e)}
-                className="space-y-4 border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] p-5"
-              >
-                <FormField label="Task Title" htmlFor="edit-title" required>
-                  <Input
-                    id="edit-title"
-                    name="title"
-                    defaultValue={task.title}
-                    disabled={!canWrite}
-                    required
-                  />
-                </FormField>
-
-                <FormField label="Description" htmlFor="edit-desc">
-                  <Textarea
-                    id="edit-desc"
-                    name="description"
-                    defaultValue={task.description}
-                    disabled={!canWrite}
-                  />
-                </FormField>
-
-                <div className="grid gap-3 sm:grid-cols-2">
-                  <FormField label="Status" htmlFor="edit-status">
-                    <Select
-                      id="edit-status"
-                      name="status"
-                      defaultValue={task.status}
-                      disabled={!canWrite}
-                    >
-                      <option value="todo">To Do</option>
-                      <option value="in_progress">In Progress</option>
-                      <option value="in_review">In Review</option>
-                      <option value="completed">Completed</option>
-                      <option value="cancelled">Cancelled</option>
-                    </Select>
-                  </FormField>
-
-                  <FormField label="Priority" htmlFor="edit-priority">
-                    <Select
-                      id="edit-priority"
-                      name="priority"
-                      defaultValue={task.priority}
-                      disabled={!canWrite}
-                    >
-                      <option value="low">Low</option>
-                      <option value="medium">Medium</option>
-                      <option value="high">High</option>
-                      <option value="urgent">Urgent</option>
-                    </Select>
-                  </FormField>
-
-                  <FormField label="Assignee" htmlFor="edit-assignee">
-                    <Select
-                      id="edit-assignee"
-                      name="assignee"
-                      defaultValue={task.assignee_user_id || ""}
-                      disabled={!canWrite}
-                    >
-                      <option value="">Unassigned</option>
-                      {data.members.map((m) => (
-                        <option key={m.user_id} value={m.user_id}>
-                          {m.full_name}
-                        </option>
-                      ))}
-                    </Select>
-                  </FormField>
-
-                  <FormField label="Due Date" htmlFor="edit-due">
+              <PagePanel title="Task Specification">
+                <form
+                  key={task.updated_at}
+                  onSubmit={(e) => void onSaveEdits(e)}
+                  className="space-y-4"
+                >
+                  <FormField label="Task Title" htmlFor="edit-title" required>
                     <Input
-                      id="edit-due"
-                      name="due_date"
-                      type="date"
-                      defaultValue={
-                        task.due_at ? task.due_at.slice(0, 10) : ""
-                      }
+                      id="edit-title"
+                      name="title"
+                      defaultValue={task.title}
                       disabled={!canWrite}
-                    />
-                  </FormField>
-                </div>
-
-                {canWrite && (
-                  <div className="flex justify-end border-t border-[var(--nbos-border-subtle)] pt-3">
-                    <Button type="submit" size="sm" loading={saving}>
-                      Save changes
-                    </Button>
-                  </div>
-                )}
-              </form>
-
-              {/* Comments */}
-              <section className="space-y-4 border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-5">
-                <h2 className="text-sm font-semibold">
-                  Comments ({task.comments.length})
-                </h2>
-
-                {task.comments.length === 0 ? (
-                  <p className="text-xs text-[var(--nbos-ink-muted)]">
-                    No comments yet.
-                  </p>
-                ) : (
-                  <div className="divide-y divide-[var(--nbos-border-subtle)]">
-                    {task.comments.map((c) => (
-                      <div key={c.id} className="space-y-1 py-3 first:pt-0">
-                        <div className="flex items-center justify-between text-xs">
-                          <span className="font-medium">{c.author_name}</span>
-                          <span className="nbos-mono text-[11px] text-[var(--nbos-ink-muted)]">
-                            {new Date(c.created_at).toLocaleString()}
-                          </span>
-                        </div>
-                        <p className="text-sm text-[var(--nbos-ink-secondary)]">
-                          {c.body}
-                        </p>
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {canWrite && (
-                  <form
-                    onSubmit={(e) => void onPostComment(e)}
-                    className="space-y-2 border-t border-[var(--nbos-border-subtle)] pt-3"
-                  >
-                    <Textarea
-                      placeholder="Write an update or handover note..."
-                      value={commentBody}
-                      onChange={(e) => setCommentBody(e.target.value)}
                       required
                     />
-                    <div className="flex justify-end">
+                  </FormField>
+
+                  <FormField label="Description" htmlFor="edit-desc">
+                    <Textarea
+                      id="edit-desc"
+                      name="description"
+                      defaultValue={task.description}
+                      disabled={!canWrite}
+                    />
+                  </FormField>
+
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <FormField label="Status" htmlFor="edit-status">
+                      <Select
+                        id="edit-status"
+                        name="status"
+                        defaultValue={task.status}
+                        disabled={!canWrite}
+                      >
+                        <option value="todo">To Do</option>
+                        <option value="in_progress">In Progress</option>
+                        <option value="in_review">In Review</option>
+                        <option value="completed">Completed</option>
+                        <option value="cancelled">Cancelled</option>
+                      </Select>
+                    </FormField>
+
+                    <FormField label="Priority" htmlFor="edit-priority">
+                      <Select
+                        id="edit-priority"
+                        name="priority"
+                        defaultValue={task.priority}
+                        disabled={!canWrite}
+                      >
+                        <option value="low">Low</option>
+                        <option value="medium">Medium</option>
+                        <option value="high">High</option>
+                        <option value="urgent">Urgent</option>
+                      </Select>
+                    </FormField>
+
+                    <FormField label="Assignee" htmlFor="edit-assignee">
+                      <Select
+                        id="edit-assignee"
+                        name="assignee"
+                        defaultValue={task.assignee_user_id || ""}
+                        disabled={!canWrite}
+                      >
+                        <option value="">Unassigned</option>
+                        {data.members.map((m) => (
+                          <option key={m.user_id} value={m.user_id}>
+                            {m.full_name}
+                          </option>
+                        ))}
+                      </Select>
+                    </FormField>
+
+                    <FormField label="Due Date" htmlFor="edit-due">
+                      <Input
+                        id="edit-due"
+                        name="due_date"
+                        type="date"
+                        defaultValue={
+                          task.due_at ? task.due_at.slice(0, 10) : ""
+                        }
+                        disabled={!canWrite}
+                      />
+                    </FormField>
+                  </div>
+
+                  {canWrite && (
+                    <div className="flex justify-end border-t border-[var(--nbos-border-subtle)] pt-3">
                       <Button type="submit" size="sm" loading={saving}>
-                        Post comment
+                        Save changes
                       </Button>
                     </div>
-                  </form>
-                )}
-              </section>
+                  )}
+                </form>
+              </PagePanel>
+
+              <PagePanel title={`Comments (${task.comments.length})`}>
+                <div className="space-y-4">
+                  {task.comments.length === 0 ? (
+                    <p className="text-xs text-[var(--nbos-ink-muted)]">
+                      No comments yet.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-[var(--nbos-border-subtle)]">
+                      {task.comments.map((c) => (
+                        <div key={c.id} className="space-y-1 py-3 first:pt-0">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="font-semibold">{c.author_name}</span>
+                            <span className="nbos-mono text-[11px] text-[var(--nbos-ink-muted)]">
+                              {new Date(c.created_at).toLocaleString()}
+                            </span>
+                          </div>
+                          <p className="text-sm text-[var(--nbos-ink-secondary)]">
+                            {c.body}
+                          </p>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+
+                  {canWrite && (
+                    <form
+                      onSubmit={(e) => void onPostComment(e)}
+                      className="space-y-2 border-t border-[var(--nbos-border-subtle)] pt-3"
+                    >
+                      <Textarea
+                        placeholder="Write an update or handover note..."
+                        value={commentBody}
+                        onChange={(e) => setCommentBody(e.target.value)}
+                        required
+                      />
+                      <div className="flex justify-end">
+                        <Button type="submit" size="sm" loading={saving}>
+                          Post comment
+                        </Button>
+                      </div>
+                    </form>
+                  )}
+                </div>
+              </PagePanel>
             </div>
 
-            {/* Right: Dependencies & Activity Timeline */}
             <div className="space-y-6 lg:col-span-5">
-              <section className="space-y-3 border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] p-5">
-                <h2 className="text-sm font-semibold">Blocking Dependencies</h2>
-                {task.blocked_by.length === 0 ? (
-                  <p className="text-xs text-[var(--nbos-ink-muted)]">
-                    No blocking prerequisite tasks.
-                  </p>
-                ) : (
-                  <div className="divide-y divide-[var(--nbos-border-subtle)]">
-                    {task.blocked_by.map((dep) => (
-                      <div
-                        key={dep.dependency_id}
-                        className="flex items-center justify-between gap-2 py-2.5 text-xs"
-                      >
-                        <div className="space-y-0.5">
-                          <Link
-                            href={`/app/tasks/${dep.depends_on_task_id}`}
-                            className="font-medium hover:underline"
-                          >
-                            {dep.title}
-                          </Link>
-                          <div>
-                            <Badge
-                              tone={
-                                dep.status === "completed"
-                                  ? "success"
-                                  : "warning"
+              <PagePanel title="Blocking Dependencies">
+                <div className="space-y-3">
+                  {task.blocked_by.length === 0 ? (
+                    <p className="text-xs text-[var(--nbos-ink-muted)]">
+                      No blocking prerequisite tasks.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-[var(--nbos-border-subtle)]">
+                      {task.blocked_by.map((dep) => (
+                        <div
+                          key={dep.dependency_id}
+                          className="flex items-center justify-between gap-2 py-2.5 text-xs"
+                        >
+                          <div className="space-y-0.5">
+                            <Link
+                              href={`/app/tasks/${dep.depends_on_task_id}`}
+                              className="font-semibold hover:underline"
+                            >
+                              {dep.title}
+                            </Link>
+                            <div>
+                              <Badge
+                                tone={
+                                  dep.status === "completed"
+                                    ? "success"
+                                    : "warning"
+                                }
+                              >
+                                {dep.status}
+                              </Badge>
+                            </div>
+                          </div>
+                          {canWrite && (
+                            <Button
+                              variant="ghost"
+                              size="sm"
+                              onClick={() =>
+                                void onRemoveDependency(dep.dependency_id)
                               }
                             >
-                              {dep.status}
-                            </Badge>
-                          </div>
+                              Remove
+                            </Button>
+                          )}
                         </div>
-                        {canWrite && (
-                          <Button
-                            variant="ghost"
-                            size="sm"
-                            onClick={() =>
-                              void onRemoveDependency(dep.dependency_id)
-                            }
-                          >
-                            Remove
-                          </Button>
-                        )}
-                      </div>
-                    ))}
-                  </div>
-                )}
-
-                {canWrite && data.otherTasks.length > 0 && (
-                  <div className="flex gap-2 border-t border-[var(--nbos-border-subtle)] pt-3">
-                    <Select
-                      aria-label="Select blocking task"
-                      value={blockerTaskId}
-                      onChange={(e) => setBlockerTaskId(e.target.value)}
-                      className="h-8 text-xs"
-                    >
-                      <option value="">Select blocking task...</option>
-                      {data.otherTasks.map((t) => (
-                        <option key={t.id} value={t.id}>
-                          {t.title} ({t.status})
-                        </option>
                       ))}
-                    </Select>
-                    <Button
-                      variant="secondary"
-                      size="sm"
-                      onClick={() => void onAddDependency()}
-                    >
-                      Link
-                    </Button>
-                  </div>
-                )}
-              </section>
+                    </div>
+                  )}
 
-              <section className="space-y-3 border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-5">
-                <h2 className="text-sm font-semibold">Activity Timeline</h2>
+                  {canWrite && data.otherTasks.length > 0 && (
+                    <div className="flex gap-2 border-t border-[var(--nbos-border-subtle)] pt-3">
+                      <Select
+                        aria-label="Select blocking task"
+                        value={blockerTaskId}
+                        onChange={(e) => setBlockerTaskId(e.target.value)}
+                        className="h-8 text-xs"
+                      >
+                        <option value="">Select blocking task...</option>
+                        {data.otherTasks.map((t) => (
+                          <option key={t.id} value={t.id}>
+                            {t.title} ({t.status})
+                          </option>
+                        ))}
+                      </Select>
+                      <Button
+                        variant="secondary"
+                        size="sm"
+                        onClick={() => void onAddDependency()}
+                      >
+                        Link
+                      </Button>
+                    </div>
+                  )}
+                </div>
+              </PagePanel>
+
+              <PagePanel title="Activity Timeline">
                 <div className="divide-y divide-[var(--nbos-border-subtle)]">
                   {task.activities.map((act) => (
                     <div key={act.id} className="space-y-0.5 py-2.5 text-xs">
-                      <p className="font-medium text-[var(--nbos-ink-primary)]">
+                      <p className="font-semibold text-[var(--nbos-ink-primary)]">
                         {act.summary}
                       </p>
                       <p className="text-[11px] text-[var(--nbos-ink-muted)]">
@@ -469,7 +467,7 @@ export default function TaskDetailPage() {
                     </div>
                   ))}
                 </div>
-              </section>
+              </PagePanel>
             </div>
           </div>
         </div>

@@ -5,6 +5,7 @@ import { AppShell } from "@/components/shell/app-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FormField, Input } from "@/components/ui/form-field";
+import { PagePanel } from "@/components/ui/page-panel";
 import { ErrorState, LoadingState } from "@/components/ui/state-view";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
@@ -94,11 +95,11 @@ export default function RolesPage() {
             {data.roles.map((role) => (
               <div
                 key={role.id}
-                className="border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] p-5"
+                className="rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] p-5 shadow-[var(--nbos-shadow-card)]"
               >
                 <div className="flex items-start justify-between gap-2">
                   <div>
-                    <h2 className="text-sm font-semibold">{role.name}</h2>
+                    <h2 className="text-sm font-bold">{role.name}</h2>
                     <p className="nbos-mono text-xs text-[var(--nbos-ink-muted)]">
                       {role.slug}
                     </p>
@@ -128,11 +129,10 @@ export default function RolesPage() {
         )}
 
         {hasPermission("roles.manage") && data.catalog.length > 0 && (
-          <section className="border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] p-6">
-            <h2 className="text-sm font-semibold">Create custom role</h2>
+          <PagePanel title="Create custom role">
             <form
               onSubmit={(e) => void onCreateRole(e)}
-              className="mt-4 space-y-4"
+              className="space-y-4"
             >
               <div className="grid gap-4 sm:grid-cols-3">
                 <FormField label="Role Name" htmlFor="role-name" required>
@@ -172,7 +172,7 @@ export default function RolesPage() {
                   {data.catalog.map((p) => (
                     <label
                       key={p.code}
-                      className="flex cursor-pointer items-start gap-2 border border-[var(--nbos-border-subtle)] p-2.5 text-xs"
+                      className="flex cursor-pointer items-start gap-2 rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-bg-canvas)]/60 p-2.5 text-xs hover:border-[var(--nbos-border-strong)]"
                     >
                       <input
                         type="checkbox"
@@ -181,7 +181,7 @@ export default function RolesPage() {
                         className="mt-0.5"
                       />
                       <div>
-                        <span className="nbos-mono block font-medium">
+                        <span className="nbos-mono block font-semibold">
                           {p.code}
                         </span>
                         <span className="text-[11px] text-[var(--nbos-ink-muted)]">
@@ -197,7 +197,7 @@ export default function RolesPage() {
                 Create custom role
               </Button>
             </form>
-          </section>
+          </PagePanel>
         )}
       </div>
     </AppShell>

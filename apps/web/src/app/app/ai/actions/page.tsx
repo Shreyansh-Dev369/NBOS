@@ -7,7 +7,7 @@ import { AppShell } from "@/components/shell/app-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FormField, Input, Select } from "@/components/ui/form-field";
-import { ErrorState, LoadingState } from "@/components/ui/state-view";
+import { EmptyState, ErrorState, LoadingState } from "@/components/ui/state-view";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useAsyncResource } from "@/lib/use-async-resource";
@@ -104,7 +104,7 @@ export default function AIActionsPage() {
         </div>
       )}
 
-      <div className="mb-4 flex flex-col gap-3 rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-3 sm:flex-row sm:items-center sm:justify-between">
+      <div className="mb-4 flex flex-col gap-3 rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-4 sm:flex-row sm:items-center sm:justify-between">
         <div className="w-full sm:w-56">
           <FormField label="Status Filter" htmlFor="act-status">
             <Select
@@ -138,21 +138,21 @@ export default function AIActionsPage() {
       {loading && proposals.length === 0 ? (
         <LoadingState label="Loading approval queue..." />
       ) : proposals.length === 0 ? (
-        <div className="rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-8 text-center text-xs text-[var(--nbos-ink-muted)]">
-          No AI action proposals recorded yet. When the AI Assistant stages a task,
-          CRM follow-up, or draft invoice, it will appear here for review.
-        </div>
+        <EmptyState
+          title="No AI action proposals recorded yet"
+          description="When the AI Assistant stages a task, CRM follow-up, or draft invoice, it will appear here for review."
+        />
       ) : (
         <div className="space-y-3">
           {proposals.map((prop) => (
             <div
               key={prop.id}
-              className="rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] p-4"
+              className="rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] p-5 shadow-[var(--nbos-shadow-card)]"
             >
               <div className="flex flex-wrap items-start justify-between gap-3">
                 <div>
                   <div className="flex flex-wrap items-center gap-2">
-                    <span className="text-sm font-semibold">
+                    <span className="text-sm font-bold">
                       {prop.preview_summary}
                     </span>
                     <Badge tone={actionStatusTone(prop.status)}>
@@ -189,20 +189,20 @@ export default function AIActionsPage() {
                 )}
               </div>
 
-              <div className="mt-3 grid gap-3 sm:grid-cols-2">
+              <div className="mt-4 grid gap-3 sm:grid-cols-2">
                 <div>
-                  <p className="mb-1 text-[11px] font-medium uppercase text-[var(--nbos-ink-muted)]">
+                  <p className="mb-1 text-[11px] font-semibold uppercase text-[var(--nbos-ink-muted)]">
                     Payload Bound Arguments
                   </p>
-                  <pre className="nbos-mono overflow-x-auto rounded border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-2)] p-2.5 text-[11px]">
+                  <pre className="nbos-mono overflow-x-auto rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-bg-canvas)] p-3 text-[11px]">
                     {JSON.stringify(prop.arguments_json, null, 2)}
                   </pre>
                 </div>
                 <div>
-                  <p className="mb-1 text-[11px] font-medium uppercase text-[var(--nbos-ink-muted)]">
+                  <p className="mb-1 text-[11px] font-semibold uppercase text-[var(--nbos-ink-muted)]">
                     Execution Outcome / Diagnostics
                   </p>
-                  <div className="rounded border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-2)] p-2.5 text-xs">
+                  <div className="rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-bg-canvas)] p-3 text-xs">
                     {Object.keys(prop.execution_result_json).length > 0 ? (
                       <pre className="nbos-mono overflow-x-auto text-[11px]">
                         {JSON.stringify(prop.execution_result_json, null, 2)}

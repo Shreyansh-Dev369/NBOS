@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { FormField, Input, Select, Textarea } from "@/components/ui/form-field";
+import { PagePanel } from "@/components/ui/page-panel";
 import { ErrorState, LoadingState } from "@/components/ui/state-view";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
@@ -300,12 +301,12 @@ export default function ProjectDetailPage() {
         <div className="flex flex-wrap items-center gap-2">
           <Link
             href="/app/projects"
-            className="inline-flex h-9 items-center gap-1.5 rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] px-3 text-xs font-medium text-[var(--nbos-ink-secondary)] hover:bg-[var(--nbos-surface-2)]"
+            className="inline-flex h-8 items-center gap-1.5 rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] px-3 text-xs font-semibold text-[var(--nbos-ink-secondary)] hover:bg-[var(--nbos-surface-2)]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             All projects
           </Link>
-          {canWriteProject && hasTasksModule && (
+          {project && canWriteProject && hasTasksModule && (
             <Button size="sm" onClick={() => setTaskModal(true)}>
               <Plus className="h-3.5 w-3.5" />
               Add task
@@ -317,20 +318,19 @@ export default function ProjectDetailPage() {
       {loading && !project ? (
         <LoadingState label="Loading project workspace..." />
       ) : error ? (
-        <ErrorState title="Could not open project" message={error} onRetry={reload} />
+        <ErrorState
+          title="Could not open project"
+          message={error}
+          onRetry={reload}
+        />
       ) : project ? (
         <div className="space-y-6">
           {mutationError && (
-            <div
-              role="alert"
-              className="rounded-[var(--nbos-radius-md)] border border-[var(--nbos-danger)]/30 bg-[var(--nbos-danger-tint)] px-4 py-3 text-xs text-[var(--nbos-danger)]"
-            >
-              {mutationError}
-            </div>
+            <ErrorState title="Project action notice" message={mutationError} />
           )}
 
           {/* Derived progress & schedule summary */}
-          <section className="rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-5">
+          <section className="rounded-[var(--nbos-radius-lg)] border border-[var(--nbos-tint-ice-border)] bg-[var(--nbos-tint-ice)] p-5 sm:p-6">
             <div className="flex flex-col gap-4 md:flex-row md:items-start md:justify-between">
               <div className="max-w-2xl space-y-2">
                 <div className="flex flex-wrap items-center gap-2">
@@ -339,8 +339,8 @@ export default function ProjectDetailPage() {
                       project.status === "completed"
                         ? "success"
                         : project.status === "on_hold"
-                        ? "warning"
-                        : "accent"
+                          ? "warning"
+                          : "accent"
                     }
                   >
                     {project.status.replace("_", " ")}
@@ -348,7 +348,7 @@ export default function ProjectDetailPage() {
                   {isViewerOnly && (
                     <Badge tone="neutral">Viewer (read-only membership)</Badge>
                   )}
-                  <span className="font-mono text-xs text-[var(--nbos-ink-muted)]">
+                  <span className="nbos-mono text-xs text-[var(--nbos-ink-muted)]">
                     {project.start_date ?? "No start"} →{" "}
                     {project.target_end_date ?? "No target date"}
                   </span>
@@ -366,8 +366,9 @@ export default function ProjectDetailPage() {
 
               {canWriteProject && (
                 <div className="w-full md:w-48">
-                  <FormField label="Project Status">
+                  <FormField label="Project Status" htmlFor="proj-detail-status">
                     <Select
+                      id="proj-detail-status"
                       aria-label="Project status"
                       disabled={busy}
                       value={project.status}
@@ -384,10 +385,10 @@ export default function ProjectDetailPage() {
               )}
             </div>
 
-            <div className="mt-5 border-t border-[var(--nbos-border-subtle)] pt-4">
+            <div className="mt-5 border-t border-[var(--nbos-tint-ice-border)] pt-4">
               <div className="flex flex-wrap items-baseline justify-between gap-2">
                 <div>
-                  <span className="text-xs font-medium uppercase tracking-[0.05em] text-[var(--nbos-ink-secondary)]">
+                  <span className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--nbos-ink-secondary)]">
                     Server-Derived Progress
                   </span>
                   <p className="text-xs text-[var(--nbos-ink-muted)]">
@@ -399,13 +400,13 @@ export default function ProjectDetailPage() {
                       : ""}
                   </p>
                 </div>
-                <span className="font-mono text-xl font-semibold text-[var(--nbos-ink-primary)]">
+                <span className="nbos-mono text-2xl font-extrabold text-[var(--nbos-ink-primary)]">
                   {project.progress_percent}%
                 </span>
               </div>
-              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-[var(--nbos-surface-2)]">
+              <div className="mt-2.5 h-2 w-full overflow-hidden rounded-full bg-[var(--nbos-surface-1)]">
                 <div
-                  className="h-full bg-[var(--nbos-accent)] transition-all"
+                  className="h-full rounded-full bg-[var(--nbos-accent)] transition-all"
                   style={{ width: `${project.progress_percent}%` }}
                 />
               </div>
@@ -415,13 +416,10 @@ export default function ProjectDetailPage() {
           <div className="grid gap-6 lg:grid-cols-3">
             {/* Left 2 cols: Milestones, Tasks, Comments */}
             <div className="space-y-6 lg:col-span-2">
-              <section className="rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-5">
-                <div className="mb-3 flex items-center justify-between">
-                  <h2 className="text-sm font-semibold text-[var(--nbos-ink-primary)]">
-                    Milestones ({project.completed_milestones}/
-                    {project.total_milestones})
-                  </h2>
-                  {canWriteProject && (
+              <PagePanel
+                title={`Milestones (${project.completed_milestones}/${project.total_milestones})`}
+                action={
+                  canWriteProject ? (
                     <Button
                       size="sm"
                       variant="secondary"
@@ -430,9 +428,9 @@ export default function ProjectDetailPage() {
                       <Plus className="h-3.5 w-3.5" />
                       Add milestone
                     </Button>
-                  )}
-                </div>
-
+                  ) : null
+                }
+              >
                 {project.milestones.length === 0 ? (
                   <p className="text-xs text-[var(--nbos-ink-muted)]">
                     No milestones defined yet.
@@ -442,11 +440,11 @@ export default function ProjectDetailPage() {
                     {project.milestones.map((ms) => (
                       <li
                         key={ms.id}
-                        className="flex flex-wrap items-center justify-between gap-3 py-3"
+                        className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
                       >
                         <div>
                           <div className="flex items-center gap-2">
-                            <span className="text-sm font-medium text-[var(--nbos-ink-primary)]">
+                            <span className="text-sm font-semibold text-[var(--nbos-ink-primary)]">
                               {ms.title}
                             </span>
                             <Badge
@@ -481,21 +479,19 @@ export default function ProjectDetailPage() {
                     ))}
                   </ul>
                 )}
-              </section>
+              </PagePanel>
 
-              <section className="rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-5">
-                <div className="mb-3 flex items-center justify-between">
-                  <h2 className="text-sm font-semibold text-[var(--nbos-ink-primary)]">
-                    Project Tasks ({project.completed_tasks}/{project.total_tasks})
-                  </h2>
+              <PagePanel
+                title={`Project Tasks (${project.completed_tasks}/${project.total_tasks})`}
+                action={
                   <Link
                     href="/app/tasks"
-                    className="text-xs font-medium text-[var(--nbos-accent)] hover:underline"
+                    className="text-xs font-semibold text-[var(--nbos-accent)] hover:underline"
                   >
                     Open Task Workspace →
                   </Link>
-                </div>
-
+                }
+              >
                 {project.tasks.length === 0 ? (
                   <p className="text-xs text-[var(--nbos-ink-muted)]">
                     No tasks linked to this project yet. Tasks created here also
@@ -506,13 +502,13 @@ export default function ProjectDetailPage() {
                     {project.tasks.map((t) => (
                       <li
                         key={t.id}
-                        className="flex flex-wrap items-center justify-between gap-3 py-3"
+                        className="flex flex-wrap items-center justify-between gap-3 py-3 first:pt-0 last:pb-0"
                       >
                         <div className="min-w-0 flex-1">
                           <div className="flex flex-wrap items-center gap-2">
                             <Link
                               href={`/app/tasks/${t.id}`}
-                              className="text-sm font-medium text-[var(--nbos-ink-primary)] hover:text-[var(--nbos-accent)] hover:underline"
+                              className="text-sm font-semibold text-[var(--nbos-ink-primary)] hover:text-[var(--nbos-accent)] hover:underline"
                             >
                               {t.title}
                             </Link>
@@ -521,8 +517,8 @@ export default function ProjectDetailPage() {
                                 t.status === "completed"
                                   ? "success"
                                   : t.is_overdue
-                                  ? "danger"
-                                  : "neutral"
+                                    ? "danger"
+                                    : "neutral"
                               }
                             >
                               {t.status.replace("_", " ")}
@@ -532,8 +528,8 @@ export default function ProjectDetailPage() {
                                 t.priority === "urgent"
                                   ? "danger"
                                   : t.priority === "high"
-                                  ? "warning"
-                                  : "neutral"
+                                    ? "warning"
+                                    : "neutral"
                               }
                             >
                               {t.priority}
@@ -543,9 +539,7 @@ export default function ProjectDetailPage() {
                             {t.assignee_name
                               ? `Assigned to ${t.assignee_name}`
                               : "Unassigned"}
-                            {t.due_at
-                              ? ` · Due ${t.due_at.slice(0, 10)}`
-                              : ""}
+                            {t.due_at ? ` · Due ${t.due_at.slice(0, 10)}` : ""}
                             {t.is_overdue ? " · Overdue" : ""}
                           </p>
                         </div>
@@ -563,12 +557,9 @@ export default function ProjectDetailPage() {
                     ))}
                   </ul>
                 )}
-              </section>
+              </PagePanel>
 
-              <section className="rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-5">
-                <h2 className="mb-3 text-sm font-semibold text-[var(--nbos-ink-primary)]">
-                  Project Discussion ({project.comments.length})
-                </h2>
+              <PagePanel title={`Project Discussion (${project.comments.length})`}>
                 <form onSubmit={handleComment} className="mb-4 space-y-2">
                   <Textarea
                     value={commentBody}
@@ -587,12 +578,12 @@ export default function ProjectDetailPage() {
                 </form>
                 <ul className="divide-y divide-[var(--nbos-border-subtle)]">
                   {project.comments.map((c) => (
-                    <li key={c.id} className="py-3">
+                    <li key={c.id} className="py-3 last:pb-0">
                       <div className="flex items-center justify-between text-xs">
-                        <span className="font-medium text-[var(--nbos-ink-primary)]">
+                        <span className="font-semibold text-[var(--nbos-ink-primary)]">
                           {c.author_name}
                         </span>
-                        <span className="font-mono text-[var(--nbos-ink-muted)]">
+                        <span className="nbos-mono text-[var(--nbos-ink-muted)]">
                           {c.created_at.slice(0, 16).replace("T", " ")}
                         </span>
                       </div>
@@ -602,17 +593,15 @@ export default function ProjectDetailPage() {
                     </li>
                   ))}
                 </ul>
-              </section>
+              </PagePanel>
             </div>
 
             {/* Right column: Team Members & Activity */}
             <aside className="space-y-6">
-              <section className="rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-5">
-                <div className="mb-3 flex items-center justify-between">
-                  <h2 className="text-sm font-semibold text-[var(--nbos-ink-primary)]">
-                    Project Members ({project.members.length})
-                  </h2>
-                  {canManage && canReadOrgMembers && (
+              <PagePanel
+                title={`Project Members (${project.members.length})`}
+                action={
+                  canManage && canReadOrgMembers ? (
                     <Button
                       size="sm"
                       variant="secondary"
@@ -621,16 +610,17 @@ export default function ProjectDetailPage() {
                       <UserPlus className="h-3.5 w-3.5" />
                       Add
                     </Button>
-                  )}
-                </div>
+                  ) : null
+                }
+              >
                 <ul className="divide-y divide-[var(--nbos-border-subtle)]">
                   {project.members.map((m) => (
                     <li
                       key={m.id}
-                      className="flex items-center justify-between py-2.5 text-xs"
+                      className="flex items-center justify-between py-2.5 first:pt-0 last:pb-0 text-xs"
                     >
                       <div>
-                        <p className="font-medium text-[var(--nbos-ink-primary)]">
+                        <p className="font-semibold text-[var(--nbos-ink-primary)]">
                           {m.full_name}
                         </p>
                         <p className="text-[var(--nbos-ink-muted)]">{m.email}</p>
@@ -643,12 +633,9 @@ export default function ProjectDetailPage() {
                     </li>
                   ))}
                 </ul>
-              </section>
+              </PagePanel>
 
-              <section className="rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-5">
-                <h2 className="mb-3 text-sm font-semibold text-[var(--nbos-ink-primary)]">
-                  Activity History
-                </h2>
+              <PagePanel title="Activity History">
                 {project.activities.length === 0 ? (
                   <p className="text-xs text-[var(--nbos-ink-muted)]">
                     No activity recorded yet.
@@ -660,7 +647,7 @@ export default function ProjectDetailPage() {
                         key={a.id}
                         className="border-l-2 border-[var(--nbos-border-strong)] pl-3 text-xs"
                       >
-                        <p className="font-medium text-[var(--nbos-ink-primary)]">
+                        <p className="font-semibold text-[var(--nbos-ink-primary)]">
                           {a.summary}
                         </p>
                         <p className="mt-0.5 text-[var(--nbos-ink-muted)]">
@@ -671,7 +658,7 @@ export default function ProjectDetailPage() {
                     ))}
                   </ul>
                 )}
-              </section>
+              </PagePanel>
             </aside>
           </div>
         </div>
@@ -683,23 +670,26 @@ export default function ProjectDetailPage() {
         onClose={() => setMilestoneModal(false)}
       >
         <form onSubmit={handleCreateMilestone} className="space-y-4">
-          <FormField label="Milestone Title" required>
+          <FormField label="Milestone Title" htmlFor="ms-title" required>
             <Input
+              id="ms-title"
               required
               value={msTitle}
               onChange={(e) => setMsTitle(e.target.value)}
               placeholder="UAT Sign-Off"
             />
           </FormField>
-          <FormField label="Due Date">
+          <FormField label="Due Date" htmlFor="ms-due">
             <Input
+              id="ms-due"
               type="date"
               value={msDue}
               onChange={(e) => setMsDue(e.target.value)}
             />
           </FormField>
-          <FormField label="Description">
+          <FormField label="Description" htmlFor="ms-desc">
             <Textarea
+              id="ms-desc"
               value={msDesc}
               onChange={(e) => setMsDesc(e.target.value)}
               placeholder="Acceptance criteria for this milestone..."
@@ -713,7 +703,7 @@ export default function ProjectDetailPage() {
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={busy}>
+            <Button type="submit" loading={busy}>
               Save milestone
             </Button>
           </div>
@@ -727,8 +717,9 @@ export default function ProjectDetailPage() {
         onClose={() => setTaskModal(false)}
       >
         <form onSubmit={handleCreateTask} className="space-y-4">
-          <FormField label="Task Title" required>
+          <FormField label="Task Title" htmlFor="proj-task-title" required>
             <Input
+              id="proj-task-title"
               required
               minLength={2}
               value={taskTitle}
@@ -736,15 +727,17 @@ export default function ProjectDetailPage() {
               placeholder="Configure invoice templates"
             />
           </FormField>
-          <FormField label="Description">
+          <FormField label="Description" htmlFor="proj-task-desc">
             <Textarea
+              id="proj-task-desc"
               value={taskDesc}
               onChange={(e) => setTaskDesc(e.target.value)}
             />
           </FormField>
           <div className="grid gap-3 sm:grid-cols-2">
-            <FormField label="Priority">
+            <FormField label="Priority" htmlFor="proj-task-prio">
               <Select
+                id="proj-task-prio"
                 value={taskPriority}
                 onChange={(e) => setTaskPriority(e.target.value)}
               >
@@ -754,8 +747,9 @@ export default function ProjectDetailPage() {
                 <option value="urgent">Urgent</option>
               </Select>
             </FormField>
-            <FormField label="Due Date">
+            <FormField label="Due Date" htmlFor="proj-task-due">
               <Input
+                id="proj-task-due"
                 type="date"
                 value={taskDue}
                 onChange={(e) => setTaskDue(e.target.value)}
@@ -763,8 +757,9 @@ export default function ProjectDetailPage() {
             </FormField>
           </div>
           <div className="grid gap-3 sm:grid-cols-2">
-            <FormField label="Assignee">
+            <FormField label="Assignee" htmlFor="proj-task-assignee">
               <Select
+                id="proj-task-assignee"
                 value={taskAssignee}
                 onChange={(e) => setTaskAssignee(e.target.value)}
               >
@@ -779,8 +774,9 @@ export default function ProjectDetailPage() {
                 ))}
               </Select>
             </FormField>
-            <FormField label="Milestone">
+            <FormField label="Milestone" htmlFor="proj-task-ms">
               <Select
+                id="proj-task-ms"
                 value={taskMilestone}
                 onChange={(e) => setTaskMilestone(e.target.value)}
               >
@@ -793,7 +789,7 @@ export default function ProjectDetailPage() {
               </Select>
             </FormField>
           </div>
-          <div className="flex justify-end gap-2">
+          <div className="flex justify-end gap-2 pt-2">
             <Button
               type="button"
               variant="secondary"
@@ -801,7 +797,7 @@ export default function ProjectDetailPage() {
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={busy}>
+            <Button type="submit" loading={busy}>
               Create task
             </Button>
           </div>
@@ -814,8 +810,13 @@ export default function ProjectDetailPage() {
         onClose={() => setMemberModal(false)}
       >
         <form onSubmit={handleAddMember} className="space-y-4">
-          <FormField label="Organization Member" required>
+          <FormField
+            label="Organization Member"
+            htmlFor="proj-mem-user"
+            required
+          >
             <Select
+              id="proj-mem-user"
               required
               value={newMemberUserId}
               onChange={(e) => setNewMemberUserId(e.target.value)}
@@ -828,8 +829,9 @@ export default function ProjectDetailPage() {
               ))}
             </Select>
           </FormField>
-          <FormField label="Project Role">
+          <FormField label="Project Role" htmlFor="proj-mem-role">
             <Select
+              id="proj-mem-role"
               value={newMemberRole}
               onChange={(e) => setNewMemberRole(e.target.value)}
             >
@@ -846,7 +848,7 @@ export default function ProjectDetailPage() {
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={busy}>
+            <Button type="submit" loading={busy}>
               Save member
             </Button>
           </div>

@@ -58,13 +58,17 @@ export function setInMemoryToken(token: string | null): void {
 
 async function tryRefreshSession(): Promise<boolean> {
   if (refreshInFlight) return refreshInFlight;
+  const csrf = getCookieValue("nbos_csrf_token");
+  if (!csrf) {
+    inMemoryAccessToken = null;
+    return false;
+  }
   refreshInFlight = (async () => {
     try {
-      const csrf = getCookieValue("nbos_csrf_token");
       const headers: Record<string, string> = {
         "Content-Type": "application/json",
+        "X-NBOS-CSRF": csrf,
       };
-      if (csrf) headers["X-NBOS-CSRF"] = csrf;
       const resp = await fetch(`${API_BASE_URL}/api/v1/auth/refresh`, {
         method: "POST",
         credentials: "include",

@@ -8,6 +8,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DataTable, type TableColumn } from "@/components/ui/data-table";
 import { FormField, Input, Select } from "@/components/ui/form-field";
+import { PagePanel } from "@/components/ui/page-panel";
 import { ErrorState } from "@/components/ui/state-view";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
@@ -94,7 +95,7 @@ export default function ModuleWorkspacePage() {
     {
       key: "title",
       header: "Title",
-      render: (r) => <span className="font-medium">{r.title}</span>,
+      render: (r) => <span className="font-semibold">{r.title}</span>,
     },
     {
       key: "type",
@@ -127,7 +128,7 @@ export default function ModuleWorkspacePage() {
       actions={
         <Link
           href="/app/modules"
-          className="text-xs font-medium text-[var(--nbos-accent)] hover:underline"
+          className="text-xs font-semibold text-[var(--nbos-accent)] hover:underline"
         >
           Module settings
         </Link>
@@ -143,50 +144,52 @@ export default function ModuleWorkspacePage() {
         )}
 
         {hasPermission(meta.writePerm) && !error && (
-          <form
-            onSubmit={(e) => void onCreateRecord(e)}
-            className="grid items-end gap-3 border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] p-4 sm:grid-cols-12"
-          >
-            <div className="sm:col-span-5">
-              <FormField label="Record Title" htmlFor="rec-title" required>
-                <Input
-                  id="rec-title"
-                  required
-                  value={title}
-                  onChange={(e) => setTitle(e.target.value)}
-                  placeholder={`New ${moduleCode} entry`}
-                />
-              </FormField>
-            </div>
-            <div className="sm:col-span-3">
-              <FormField label="Record Type" htmlFor="rec-type">
-                <Input
-                  id="rec-type"
-                  required
-                  value={recordType}
-                  onChange={(e) => setRecordType(e.target.value)}
-                />
-              </FormField>
-            </div>
-            <div className="sm:col-span-2">
-              <FormField label="Status" htmlFor="rec-status">
-                <Select
-                  id="rec-status"
-                  value={status}
-                  onChange={(e) => setStatus(e.target.value)}
-                >
-                  <option value="open">Open</option>
-                  <option value="active">Active</option>
-                  <option value="closed">Closed</option>
-                </Select>
-              </FormField>
-            </div>
-            <div className="sm:col-span-2">
-              <Button type="submit" className="w-full" loading={creating}>
-                Add record
-              </Button>
-            </div>
-          </form>
+          <PagePanel title="Add Foundation Record">
+            <form
+              onSubmit={(e) => void onCreateRecord(e)}
+              className="grid items-end gap-3 sm:grid-cols-12"
+            >
+              <div className="sm:col-span-5">
+                <FormField label="Record Title" htmlFor="rec-title" required>
+                  <Input
+                    id="rec-title"
+                    required
+                    value={title}
+                    onChange={(e) => setTitle(e.target.value)}
+                    placeholder={`New ${moduleCode} entry`}
+                  />
+                </FormField>
+              </div>
+              <div className="sm:col-span-3">
+                <FormField label="Record Type" htmlFor="rec-type">
+                  <Input
+                    id="rec-type"
+                    required
+                    value={recordType}
+                    onChange={(e) => setRecordType(e.target.value)}
+                  />
+                </FormField>
+              </div>
+              <div className="sm:col-span-2">
+                <FormField label="Status" htmlFor="rec-status">
+                  <Select
+                    id="rec-status"
+                    value={status}
+                    onChange={(e) => setStatus(e.target.value)}
+                  >
+                    <option value="open">Open</option>
+                    <option value="active">Active</option>
+                    <option value="closed">Closed</option>
+                  </Select>
+                </FormField>
+              </div>
+              <div className="sm:col-span-2">
+                <Button type="submit" className="w-full" loading={creating}>
+                  Add record
+                </Button>
+              </div>
+            </form>
+          </PagePanel>
         )}
 
         <DataTable

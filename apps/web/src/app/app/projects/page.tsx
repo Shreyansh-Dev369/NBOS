@@ -9,6 +9,7 @@ import { Button } from "@/components/ui/button";
 import { DataTable, type TableColumn } from "@/components/ui/data-table";
 import { Dialog } from "@/components/ui/dialog";
 import { FormField, Input, Select, Textarea } from "@/components/ui/form-field";
+import { MetricStrip } from "@/components/ui/metric-card";
 import { ErrorState, LoadingState } from "@/components/ui/state-view";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
@@ -154,7 +155,7 @@ export default function ProjectsPage() {
       key: "code",
       header: "Code",
       render: (row) => (
-        <span className="font-mono text-xs text-[var(--nbos-ink-secondary)]">
+        <span className="nbos-mono text-xs text-[var(--nbos-ink-secondary)]">
           {row.code}
         </span>
       ),
@@ -166,7 +167,7 @@ export default function ProjectsPage() {
         <div>
           <Link
             href={`/app/projects/${row.id}`}
-            className="font-medium text-[var(--nbos-ink-primary)] hover:text-[var(--nbos-accent)] hover:underline"
+            className="font-semibold text-[var(--nbos-ink-primary)] hover:text-[var(--nbos-accent)] hover:underline"
           >
             {row.name}
           </Link>
@@ -192,7 +193,7 @@ export default function ProjectsPage() {
       render: (row) => (
         <div className="min-w-[170px]">
           <div className="flex items-center justify-between text-xs">
-            <span className="font-mono font-medium text-[var(--nbos-ink-primary)]">
+            <span className="nbos-mono font-bold text-[var(--nbos-ink-primary)]">
               {row.progress_percent}%
             </span>
             <span className="text-[var(--nbos-ink-muted)]">
@@ -200,14 +201,14 @@ export default function ProjectsPage() {
               {row.completed_milestones}/{row.total_milestones} ms
             </span>
           </div>
-          <div className="mt-1 h-1.5 w-full overflow-hidden rounded-full bg-[var(--nbos-surface-2)]">
+          <div className="mt-1.5 h-1.5 w-full overflow-hidden rounded-full bg-[var(--nbos-surface-2)]">
             <div
-              className="h-full bg-[var(--nbos-accent)] transition-all"
+              className="h-full rounded-full bg-[var(--nbos-accent)] transition-all"
               style={{ width: `${row.progress_percent}%` }}
             />
           </div>
           {row.overdue_tasks > 0 && (
-            <p className="mt-1 text-[11px] font-medium text-[var(--nbos-danger)]">
+            <p className="mt-1 text-[11px] font-semibold text-[var(--nbos-danger)]">
               {row.overdue_tasks} overdue task
               {row.overdue_tasks > 1 ? "s" : ""}
             </p>
@@ -219,7 +220,7 @@ export default function ProjectsPage() {
       key: "dates",
       header: "Schedule",
       render: (row) => (
-        <span className="font-mono text-xs text-[var(--nbos-ink-secondary)]">
+        <span className="nbos-mono text-xs text-[var(--nbos-ink-secondary)]">
           {row.start_date ?? "—"} → {row.target_end_date ?? "—"}
         </span>
       ),
@@ -231,9 +232,9 @@ export default function ProjectsPage() {
       render: (row) => (
         <Link
           href={`/app/projects/${row.id}`}
-          className="text-xs font-medium text-[var(--nbos-accent)] hover:underline"
+          className="text-xs font-semibold text-[var(--nbos-accent)] hover:underline"
         >
-          Open workspace
+          Open workspace →
         </Link>
       ),
     },
@@ -251,96 +252,82 @@ export default function ProjectsPage() {
       subtitle="Object-level workspace projects connected to Shared Tasks, milestones, and optional ERP customers."
       actions={
         canWrite ? (
-          <Button onClick={() => setCreateOpen(true)}>
+          <Button size="sm" onClick={() => setCreateOpen(true)}>
             <Plus className="h-4 w-4" />
             New project
           </Button>
         ) : null
       }
     >
-      {error ? (
-        <ErrorState title="Could not load projects" message={error} onRetry={reload} />
-      ) : null}
-
-      <div className="mb-5 grid gap-3 sm:grid-cols-3">
-        <div className="rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-4">
-          <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--nbos-ink-muted)]">
-            Visible Projects
-          </p>
-          <p className="mt-1 font-mono text-2xl font-semibold text-[var(--nbos-ink-primary)]">
-            {data.total}
-          </p>
-        </div>
-        <div className="rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-4">
-          <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--nbos-ink-muted)]">
-            Active Execution
-          </p>
-          <p className="mt-1 font-mono text-2xl font-semibold text-[var(--nbos-accent)]">
-            {activeCount}
-          </p>
-        </div>
-        <div className="rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-4">
-          <p className="text-[11px] font-medium uppercase tracking-[0.06em] text-[var(--nbos-ink-muted)]">
-            Overdue Project Tasks
-          </p>
-          <p
-            className={`mt-1 font-mono text-2xl font-semibold ${
-              overdueTasksTotal > 0
-                ? "text-[var(--nbos-danger)]"
-                : "text-[var(--nbos-ink-primary)]"
-            }`}
-          >
-            {overdueTasksTotal}
-          </p>
-        </div>
-      </div>
-
-      <div className="mb-4 flex flex-col gap-3 rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-3 sm:flex-row sm:items-center sm:justify-between">
-        <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[var(--nbos-ink-muted)]" />
-          <Input
-            aria-label="Search projects"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            placeholder="Filter by project code or title..."
-            className="pl-9"
+      <div className="space-y-6">
+        {error ? (
+          <ErrorState
+            title="Could not load projects"
+            message={error}
+            onRetry={reload}
           />
-        </div>
-        <div className="w-full sm:w-48">
-          <Select
-            aria-label="Filter by project status"
-            value={statusFilter}
-            onChange={(e) => setStatusFilter(e.target.value)}
-          >
-            <option value="">All statuses</option>
-            <option value="planned">Planned</option>
-            <option value="active">Active</option>
-            <option value="on_hold">On Hold</option>
-            <option value="completed">Completed</option>
-            <option value="archived">Archived</option>
-          </Select>
-        </div>
-      </div>
+        ) : null}
 
-      {loading && data.projects.length === 0 ? (
-        <LoadingState label="Loading authorized projects..." />
-      ) : (
-        <DataTable
-          columns={columns}
-          rows={data.projects}
-          rowKey={(row) => row.id}
-          loading={loading}
-          emptyTitle="No accessible projects found"
-          emptyDescription="Only projects you own, belong to, or oversee with project management access appear here."
-          emptyAction={
-            canWrite ? (
-              <Button size="sm" onClick={() => setCreateOpen(true)}>
-                Create first project
-              </Button>
-            ) : undefined
-          }
+        <MetricStrip
+          columnsClass="sm:grid-cols-3"
+          items={[
+            { label: "Visible Projects", value: data.total },
+            { label: "Active Execution", value: activeCount, tone: "accent" },
+            {
+              label: "Overdue Project Tasks",
+              value: overdueTasksTotal,
+              tone: overdueTasksTotal > 0 ? "danger" : "default",
+            },
+          ]}
         />
-      )}
+
+        <div className="flex flex-col gap-3 rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-3 sm:flex-row sm:items-center sm:justify-between">
+          <div className="relative flex-1">
+            <Search className="pointer-events-none absolute left-3 top-2.5 h-4 w-4 text-[var(--nbos-ink-muted)]" />
+            <Input
+              aria-label="Search projects"
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Filter by project code or title..."
+              className="pl-9"
+            />
+          </div>
+          <div className="w-full sm:w-48">
+            <Select
+              aria-label="Filter by project status"
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value)}
+            >
+              <option value="">All statuses</option>
+              <option value="planned">Planned</option>
+              <option value="active">Active</option>
+              <option value="on_hold">On Hold</option>
+              <option value="completed">Completed</option>
+              <option value="archived">Archived</option>
+            </Select>
+          </div>
+        </div>
+
+        {loading && data.projects.length === 0 ? (
+          <LoadingState label="Loading authorized projects..." />
+        ) : (
+          <DataTable
+            columns={columns}
+            rows={data.projects}
+            rowKey={(row) => row.id}
+            loading={loading}
+            emptyTitle="No accessible projects found"
+            emptyDescription="Only projects you own, belong to, or oversee with project management access appear here."
+            emptyAction={
+              canWrite ? (
+                <Button size="sm" onClick={() => setCreateOpen(true)}>
+                  Create first project
+                </Button>
+              ) : undefined
+            }
+          />
+        )}
+      </div>
 
       <Dialog
         open={createOpen}
@@ -358,16 +345,22 @@ export default function ProjectsPage() {
             </p>
           )}
           <div className="grid gap-3 sm:grid-cols-3">
-            <FormField label="Code" hint="Optional; auto-generated if omitted">
+            <FormField
+              label="Code"
+              htmlFor="proj-code"
+              hint="Optional; auto-generated if omitted"
+            >
               <Input
+                id="proj-code"
                 value={code}
                 onChange={(e) => setCode(e.target.value)}
                 placeholder="PRJ-101"
               />
             </FormField>
             <div className="sm:col-span-2">
-              <FormField label="Project Name" required>
+              <FormField label="Project Name" htmlFor="proj-name" required>
                 <Input
+                  id="proj-name"
                   required
                   minLength={2}
                   value={name}
@@ -378,8 +371,9 @@ export default function ProjectsPage() {
             </div>
           </div>
 
-          <FormField label="Description">
+          <FormField label="Description" htmlFor="proj-desc">
             <Textarea
+              id="proj-desc"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
               placeholder="Scope, deliverables, and key stakeholders..."
@@ -387,8 +381,9 @@ export default function ProjectsPage() {
           </FormField>
 
           <div className="grid gap-3 sm:grid-cols-2">
-            <FormField label="Status">
+            <FormField label="Status" htmlFor="proj-status">
               <Select
+                id="proj-status"
                 value={statusVal}
                 onChange={(e) => setStatusVal(e.target.value)}
               >
@@ -398,8 +393,9 @@ export default function ProjectsPage() {
               </Select>
             </FormField>
             {canReadMembers ? (
-              <FormField label="Project Owner">
+              <FormField label="Project Owner" htmlFor="proj-owner">
                 <Select
+                  id="proj-owner"
                   value={ownerUserId}
                   onChange={(e) => setOwnerUserId(e.target.value)}
                 >
@@ -415,8 +411,9 @@ export default function ProjectsPage() {
           </div>
 
           {canReadCustomers && data.customers.length > 0 ? (
-            <FormField label="Linked Customer (ERP)">
+            <FormField label="Linked Customer (ERP)" htmlFor="proj-cust">
               <Select
+                id="proj-cust"
                 value={customerId}
                 onChange={(e) => setCustomerId(e.target.value)}
               >
@@ -431,15 +428,17 @@ export default function ProjectsPage() {
           ) : null}
 
           <div className="grid gap-3 sm:grid-cols-2">
-            <FormField label="Start Date">
+            <FormField label="Start Date" htmlFor="proj-start">
               <Input
+                id="proj-start"
                 type="date"
                 value={startDate}
                 onChange={(e) => setStartDate(e.target.value)}
               />
             </FormField>
-            <FormField label="Target End Date">
+            <FormField label="Target End Date" htmlFor="proj-end">
               <Input
+                id="proj-end"
                 type="date"
                 value={targetEndDate}
                 onChange={(e) => setTargetEndDate(e.target.value)}
@@ -455,8 +454,8 @@ export default function ProjectsPage() {
             >
               Cancel
             </Button>
-            <Button type="submit" disabled={submitting}>
-              {submitting ? "Creating..." : "Create project"}
+            <Button type="submit" loading={submitting}>
+              Create project
             </Button>
           </div>
         </form>

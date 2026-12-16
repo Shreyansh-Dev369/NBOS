@@ -6,6 +6,8 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DataTable, type TableColumn } from "@/components/ui/data-table";
 import { FormField, Input, Select } from "@/components/ui/form-field";
+import { MetricStrip } from "@/components/ui/metric-card";
+import { PagePanel } from "@/components/ui/page-panel";
 import { ErrorState } from "@/components/ui/state-view";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
@@ -111,7 +113,7 @@ export default function TeamPage() {
       header: "Member",
       render: (m) => (
         <div>
-          <p className="font-medium">{m.full_name}</p>
+          <p className="font-semibold">{m.full_name}</p>
           <p className="text-xs text-[var(--nbos-ink-muted)]">{m.email}</p>
         </div>
       ),
@@ -162,7 +164,7 @@ export default function TeamPage() {
     {
       key: "email",
       header: "Email",
-      render: (i) => <span className="text-sm">{i.email}</span>,
+      render: (i) => <span className="text-sm font-medium">{i.email}</span>,
     },
     {
       key: "role",
@@ -197,12 +199,20 @@ export default function TeamPage() {
       title="Team & Invitations"
       subtitle="Manage organization memberships, role assignments, and pending invitations."
     >
-      <div className="space-y-8">
+      <div className="space-y-6">
         {displayError && <ErrorState message={displayError} onRetry={reload} />}
 
+        <MetricStrip
+          columnsClass="sm:grid-cols-3"
+          items={[
+            { label: "Active Members", value: data.members.length },
+            { label: "Issued Invitations", value: data.invitations.length },
+            { label: "Available Roles", value: data.roles.length },
+          ]}
+        />
+
         {hasPermission("members.invite") && data.roles.length > 0 && (
-          <section className="space-y-3 border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] p-5">
-            <h2 className="text-sm font-semibold">Invite team member</h2>
+          <PagePanel title="Invite team member">
             <form
               onSubmit={(e) => void onInvite(e)}
               className="grid items-end gap-3 sm:grid-cols-12"
@@ -242,8 +252,8 @@ export default function TeamPage() {
             </form>
 
             {latestInviteToken && (
-              <div className="border border-[var(--nbos-accent)] bg-[var(--nbos-accent-tint)] p-3 text-xs">
-                <p className="font-medium text-[var(--nbos-accent)]">
+              <div className="mt-4 rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-accent)]/40 bg-[var(--nbos-tint-ice)] p-3.5 text-xs">
+                <p className="font-semibold text-[var(--nbos-accent)]">
                   Invitation token generated (email delivery requires SMTP
                   integration):
                 </p>
@@ -252,11 +262,11 @@ export default function TeamPage() {
                 </p>
               </div>
             )}
-          </section>
+          </PagePanel>
         )}
 
         <section className="space-y-3">
-          <h2 className="text-sm font-semibold uppercase tracking-[0.05em] text-[var(--nbos-ink-secondary)]">
+          <h2 className="text-sm font-bold uppercase tracking-[0.05em] text-[var(--nbos-ink-secondary)]">
             Active Members ({data.members.length})
           </h2>
           <DataTable
@@ -268,7 +278,7 @@ export default function TeamPage() {
         </section>
 
         <section className="space-y-3">
-          <h2 className="text-sm font-semibold uppercase tracking-[0.05em] text-[var(--nbos-ink-secondary)]">
+          <h2 className="text-sm font-bold uppercase tracking-[0.05em] text-[var(--nbos-ink-secondary)]">
             Invitations ({data.invitations.length})
           </h2>
           <DataTable

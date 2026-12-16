@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
-import { Columns3, List, Plus } from "lucide-react";
+import { Columns3, List, Plus, Search } from "lucide-react";
 import { AppShell } from "@/components/shell/app-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DataTable, type TableColumn } from "@/components/ui/data-table";
 import { Dialog } from "@/components/ui/dialog";
 import { FormField, Input, Select, Textarea } from "@/components/ui/form-field";
+import { MetricStrip } from "@/components/ui/metric-card";
 import { ErrorState, LoadingState } from "@/components/ui/state-view";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
@@ -61,14 +62,18 @@ const INITIAL_TASKS_BUNDLE: TasksBundle = {
   labels: [],
 };
 
-function priorityTone(priority: string): "neutral" | "accent" | "warning" | "danger" {
+function priorityTone(
+  priority: string
+): "neutral" | "accent" | "warning" | "danger" {
   if (priority === "urgent") return "danger";
   if (priority === "high") return "warning";
   if (priority === "medium") return "accent";
   return "neutral";
 }
 
-function statusTone(status: string): "neutral" | "accent" | "success" | "warning" {
+function statusTone(
+  status: string
+): "neutral" | "accent" | "success" | "warning" {
   if (status === "completed") return "success";
   if (status === "in_progress" || status === "in_review") return "accent";
   if (status === "cancelled") return "warning";
@@ -214,7 +219,7 @@ export default function TasksPage() {
         <div className="space-y-1">
           <Link
             href={`/app/tasks/${t.id}`}
-            className="font-medium text-[var(--nbos-ink-primary)] hover:text-[var(--nbos-accent)] hover:underline"
+            className="font-semibold text-[var(--nbos-ink-primary)] hover:text-[var(--nbos-accent)] hover:underline"
           >
             {t.title}
           </Link>
@@ -277,7 +282,7 @@ export default function TasksPage() {
           <span
             className={`nbos-mono text-xs ${
               t.is_overdue
-                ? "font-semibold text-[var(--nbos-danger)]"
+                ? "font-bold text-[var(--nbos-danger)]"
                 : "text-[var(--nbos-ink-muted)]"
             }`}
           >
@@ -315,33 +320,28 @@ export default function TasksPage() {
           />
         )}
 
-        {/* Summary Ledger */}
-        <section className="grid divide-y divide-[var(--nbos-border-subtle)] border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] sm:grid-cols-5 sm:divide-x sm:divide-y-0">
-          {[
+        <MetricStrip
+          columnsClass="sm:grid-cols-5"
+          items={[
             { label: "Total Tasks", value: summary.total },
             { label: "To Do", value: summary.todo },
-            { label: "In Progress", value: summary.in_progress },
-            { label: "Overdue", value: summary.overdue, danger: summary.overdue > 0 },
-            { label: "Completed", value: summary.completed },
-          ].map((stat) => (
-            <div key={stat.label} className="p-3.5">
-              <p className="text-[11px] uppercase tracking-[0.05em] text-[var(--nbos-ink-muted)]">
-                {stat.label}
-              </p>
-              <p
-                className={`nbos-num mt-1 text-lg font-semibold ${
-                  stat.danger ? "text-[var(--nbos-danger)]" : ""
-                }`}
-              >
-                {stat.value}
-              </p>
-            </div>
-          ))}
-        </section>
+            { label: "In Progress", value: summary.in_progress, tone: "accent" },
+            {
+              label: "Overdue",
+              value: summary.overdue,
+              tone: summary.overdue > 0 ? "danger" : "default",
+            },
+            { label: "Completed", value: summary.completed, tone: "success" },
+          ]}
+        />
 
         {/* Controls Bar */}
-        <div className="flex flex-col justify-between gap-3 border-b border-[var(--nbos-border-subtle)] pb-4 lg:flex-row lg:items-center">
-          <div className="flex flex-wrap gap-1.5" role="tablist" aria-label="Task views">
+        <div className="flex flex-col justify-between gap-3 rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-3 xl:flex-row xl:items-center">
+          <div
+            className="flex max-w-full flex-wrap gap-1 rounded-[var(--nbos-radius-sm)] bg-[var(--nbos-surface-2)] p-1"
+            role="tablist"
+            aria-label="Task views"
+          >
             {VIEW_TABS.map((tab) => (
               <button
                 key={tab.code}
@@ -349,10 +349,10 @@ export default function TasksPage() {
                 role="tab"
                 aria-selected={view === tab.code}
                 onClick={() => setView(tab.code)}
-                className={`nbos-focusable rounded-[var(--nbos-radius-sm)] border px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                className={`nbos-focusable rounded-[var(--nbos-radius-sm)] px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                   view === tab.code
-                    ? "border-[var(--nbos-accent)] bg-[var(--nbos-accent)] text-[var(--nbos-accent-contrast)]"
-                    : "border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] text-[var(--nbos-ink-secondary)] hover:bg-[var(--nbos-surface-2)]"
+                    ? "bg-[var(--nbos-surface-1)] text-[var(--nbos-ink-primary)] shadow-[0_1px_2px_rgba(17,19,24,0.06)]"
+                    : "text-[var(--nbos-ink-secondary)] hover:text-[var(--nbos-ink-primary)]"
                 }`}
               >
                 {tab.label}
@@ -361,41 +361,48 @@ export default function TasksPage() {
           </div>
 
           <div className="flex flex-wrap items-center gap-2">
-            <Input
-              placeholder="Search tasks..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              onKeyDown={(e) => {
-                if (e.key === "Enter") reload();
-              }}
-              className="h-8 w-44 text-xs"
-            />
-            <Select
-              aria-label="Filter priority"
-              value={priorityFilter}
-              onChange={(e) => setPriorityFilter(e.target.value)}
-              className="h-8 w-32 text-xs"
-            >
-              <option value="">All priorities</option>
-              <option value="urgent">Urgent</option>
-              <option value="high">High</option>
-              <option value="medium">Medium</option>
-              <option value="low">Low</option>
-            </Select>
-            <Select
-              aria-label="Sort tasks"
-              value={sortBy}
-              onChange={(e) => setSortBy(e.target.value)}
-              className="h-8 w-36 text-xs"
-            >
-              <option value="created_at">Newest first</option>
-              <option value="due_at">Due date</option>
-              <option value="priority">Priority</option>
-            </Select>
+            <div className="relative w-full sm:w-44">
+              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--nbos-ink-muted)]" />
+              <Input
+                placeholder="Search tasks..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") reload();
+                }}
+                className="h-8 pl-8 text-xs"
+              />
+            </div>
+            <div className="w-[128px]">
+              <Select
+                aria-label="Filter priority"
+                value={priorityFilter}
+                onChange={(e) => setPriorityFilter(e.target.value)}
+                className="h-8 text-xs"
+              >
+                <option value="">All priorities</option>
+                <option value="urgent">Urgent</option>
+                <option value="high">High</option>
+                <option value="medium">Medium</option>
+                <option value="low">Low</option>
+              </Select>
+            </div>
+            <div className="w-[132px]">
+              <Select
+                aria-label="Sort tasks"
+                value={sortBy}
+                onChange={(e) => setSortBy(e.target.value)}
+                className="h-8 text-xs"
+              >
+                <option value="created_at">Newest first</option>
+                <option value="due_at">Due date</option>
+                <option value="priority">Priority</option>
+              </Select>
+            </div>
             <Button variant="secondary" size="sm" onClick={reload}>
               Filter
             </Button>
-            <div className="flex border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)]">
+            <div className="flex overflow-hidden rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)]">
               <button
                 type="button"
                 aria-label="List view"
@@ -443,23 +450,23 @@ export default function TasksPage() {
             }
           />
         ) : (
-          <div className="grid gap-3 md:grid-cols-5">
+          <div className="grid gap-3 md:grid-cols-3 lg:grid-cols-5">
             {TASK_STATUSES.map((col) => {
               const colTasks = items.filter((t) => t.status === col.code);
               return (
                 <div
                   key={col.code}
-                  className="flex flex-col border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-2)]"
+                  className="flex flex-col rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-2)]/70"
                 >
-                  <div className="flex items-center justify-between border-b border-[var(--nbos-border-strong)] px-3 py-2.5">
-                    <span className="text-xs font-semibold uppercase tracking-[0.04em]">
+                  <div className="flex items-center justify-between border-b border-[var(--nbos-border-subtle)] px-3.5 py-2.5">
+                    <span className="text-xs font-bold uppercase tracking-[0.04em]">
                       {col.label}
                     </span>
-                    <span className="nbos-mono text-xs text-[var(--nbos-ink-muted)]">
+                    <span className="nbos-mono rounded bg-[var(--nbos-surface-1)] px-1.5 py-0.5 text-[11px] font-semibold text-[var(--nbos-ink-muted)]">
                       {colTasks.length}
                     </span>
                   </div>
-                  <div className="space-y-2 p-2.5">
+                  <div className="space-y-2.5 p-2.5">
                     {colTasks.length === 0 ? (
                       <p className="py-6 text-center text-xs text-[var(--nbos-ink-muted)]">
                         Empty
@@ -468,11 +475,11 @@ export default function TasksPage() {
                       colTasks.map((t) => (
                         <div
                           key={t.id}
-                          className="space-y-2 border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-3"
+                          className="space-y-2 rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-3 shadow-[var(--nbos-shadow-card)]"
                         >
                           <Link
                             href={`/app/tasks/${t.id}`}
-                            className="block text-xs font-medium hover:text-[var(--nbos-accent)] hover:underline"
+                            className="block text-xs font-semibold hover:text-[var(--nbos-accent)] hover:underline"
                           >
                             {t.title}
                           </Link>
@@ -481,7 +488,7 @@ export default function TasksPage() {
                               {t.priority}
                             </Badge>
                             {t.is_overdue && (
-                              <span className="nbos-mono text-[10px] font-semibold text-[var(--nbos-danger)]">
+                              <span className="nbos-mono text-[10px] font-bold text-[var(--nbos-danger)]">
                                 OVERDUE
                               </span>
                             )}
@@ -615,7 +622,7 @@ export default function TasksPage() {
                           : [...prev, lbl.id]
                       )
                     }
-                    className={`rounded border px-2 py-0.5 text-xs cursor-pointer ${
+                    className={`rounded border px-2 py-0.5 text-xs font-medium cursor-pointer ${
                       active
                         ? "border-[var(--nbos-accent)] bg-[var(--nbos-accent-tint)] text-[var(--nbos-accent)]"
                         : "border-[var(--nbos-border-subtle)] text-[var(--nbos-ink-secondary)]"

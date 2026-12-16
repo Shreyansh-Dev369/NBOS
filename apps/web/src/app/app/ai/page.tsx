@@ -15,6 +15,7 @@ import { AppShell } from "@/components/shell/app-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { FormField, Select, Textarea } from "@/components/ui/form-field";
+import { PagePanel } from "@/components/ui/page-panel";
 import { ErrorState, LoadingState } from "@/components/ui/state-view";
 import { ApiClientError, apiFetch, apiStreamFetch } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
@@ -99,15 +100,21 @@ export default function AIAssistantPage() {
     suggestedPrompts.push("Which deals need attention this week?");
   }
   if (isModuleEnabled("finance") && hasPermission("finance.read")) {
-    suggestedPrompts.push("Which customers have unpaid invoices and what are our total expenses?");
+    suggestedPrompts.push(
+      "Which customers have unpaid invoices and what are our total expenses?"
+    );
   }
   if (isModuleEnabled("tasks") && hasPermission("tasks.read")) {
     suggestedPrompts.push("Show me overdue tasks across the workspace.");
   }
   if (isModuleEnabled("projects") && hasPermission("projects.read")) {
-    suggestedPrompts.push("Which active projects have overdue tasks or low progress?");
+    suggestedPrompts.push(
+      "Which active projects have overdue tasks or low progress?"
+    );
   }
-  suggestedPrompts.push("Summarize the key policies in our uploaded knowledge documents.");
+  suggestedPrompts.push(
+    "Summarize the key policies in our uploaded knowledge documents."
+  );
 
   const submitQuestion = async (textToSend: string) => {
     if (!orgId || !textToSend.trim()) return;
@@ -223,9 +230,7 @@ export default function AIAssistantPage() {
       await reload();
     } catch (err) {
       setMutationError(
-        err instanceof ApiClientError
-          ? err.message
-          : "Action decision failed."
+        err instanceof ApiClientError ? err.message : "Action decision failed."
       );
     }
   };
@@ -253,16 +258,16 @@ export default function AIAssistantPage() {
       <AISubNav />
 
       {data.status && (
-        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] px-4 py-3 text-xs">
+        <div className="mb-5 flex flex-wrap items-center justify-between gap-3 rounded-[var(--nbos-radius-md)] border border-[var(--nbos-tint-ice-border)] bg-[var(--nbos-tint-ice)] px-4 py-3 text-xs">
           <div>
-            <span className="font-semibold text-[var(--nbos-ink-primary)]">
+            <span className="font-bold text-[var(--nbos-ink-primary)]">
               Adapter State:{" "}
             </span>
             <span className="text-[var(--nbos-ink-secondary)]">
               {data.status.message}
             </span>
           </div>
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             <Badge tone={data.status.configured ? "success" : "warning"}>
               LLM: {data.status.configured ? data.status.llm_model : "Unconfigured"}
             </Badge>
@@ -292,12 +297,9 @@ export default function AIAssistantPage() {
         <div className="grid gap-5 lg:grid-cols-12">
           {/* Conversation History & Scope Controls */}
           <aside className="space-y-4 lg:col-span-4 xl:col-span-3">
-            <div className="rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-4">
-              <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--nbos-ink-muted)]">
-                Retrieval Controls
-              </p>
+            <PagePanel title="Retrieval Controls">
               <div className="space-y-3">
-                <label className="flex cursor-pointer items-center gap-2 text-xs text-[var(--nbos-ink-primary)]">
+                <label className="flex cursor-pointer items-center gap-2 text-xs font-medium text-[var(--nbos-ink-primary)]">
                   <input
                     type="checkbox"
                     checked={includeKnowledge}
@@ -322,12 +324,9 @@ export default function AIAssistantPage() {
                   </FormField>
                 )}
               </div>
-            </div>
+            </PagePanel>
 
-            <div className="rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-4">
-              <p className="mb-3 text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--nbos-ink-muted)]">
-                Your Conversations ({data.conversations.length})
-              </p>
+            <PagePanel title={`Your Conversations (${data.conversations.length})`}>
               {data.conversations.length === 0 ? (
                 <p className="text-xs text-[var(--nbos-ink-muted)]">
                   No saved conversations yet. Your threads stay private to your
@@ -338,16 +337,16 @@ export default function AIAssistantPage() {
                   {data.conversations.map((conv) => (
                     <li
                       key={conv.id}
-                      className={`flex items-center justify-between gap-2 rounded-[var(--nbos-radius-sm)] border px-2.5 py-2 text-xs ${
+                      className={`flex items-center justify-between gap-2 rounded-[var(--nbos-radius-sm)] border px-2.5 py-2 text-xs transition-colors ${
                         selectedConvId === conv.id
-                          ? "border-[var(--nbos-accent)] bg-[var(--nbos-accent-tint)]"
-                          : "border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)]"
+                          ? "border-[var(--nbos-accent)] bg-[var(--nbos-tint-ice)]"
+                          : "border-[var(--nbos-border-subtle)] bg-[var(--nbos-bg-canvas)]/60"
                       }`}
                     >
                       <button
                         type="button"
                         onClick={() => setSelectedConvId(conv.id)}
-                        className="flex-1 truncate text-left font-medium text-[var(--nbos-ink-primary)] cursor-pointer"
+                        className="flex-1 truncate text-left font-semibold text-[var(--nbos-ink-primary)] cursor-pointer"
                       >
                         {conv.title}
                       </button>
@@ -363,32 +362,32 @@ export default function AIAssistantPage() {
                   ))}
                 </ul>
               )}
-            </div>
+            </PagePanel>
           </aside>
 
           {/* Thread & Question Composer */}
-          <section className="flex flex-col justify-between rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] lg:col-span-8 xl:col-span-9">
-            <div className="max-h-[600px] min-h-[360px] space-y-5 overflow-y-auto p-5">
+          <section className="flex flex-col justify-between overflow-hidden rounded-[var(--nbos-radius-lg)] border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] shadow-[var(--nbos-shadow-card)] lg:col-span-8 xl:col-span-9">
+            <div className="max-h-[600px] min-h-[380px] space-y-5 overflow-y-auto p-5 sm:p-6">
               {messages.length === 0 && !streamingText ? (
-                <div className="space-y-4 py-4">
+                <div className="space-y-5 py-4">
                   <div>
-                    <h2 className="text-sm font-semibold text-[var(--nbos-ink-primary)]">
+                    <h2 className="text-base font-bold text-[var(--nbos-ink-primary)]">
                       Ask about authorized business data or uploaded documents
                     </h2>
-                    <p className="mt-1 text-xs text-[var(--nbos-ink-muted)]">
-                      Responses distinguish retrieved database/document evidence from
-                      inferences, cite verified records, and stage mutations for
-                      explicit human approval.
+                    <p className="mt-1 text-xs leading-relaxed text-[var(--nbos-ink-muted)]">
+                      Responses distinguish retrieved database/document evidence
+                      from inferences, cite verified records, and stage mutations
+                      for explicit human approval.
                     </p>
                   </div>
-                  <div className="grid gap-2 sm:grid-cols-2">
+                  <div className="grid gap-2.5 sm:grid-cols-2">
                     {suggestedPrompts.map((q) => (
                       <button
                         key={q}
                         type="button"
                         disabled={sending}
                         onClick={() => setPrompt(q)}
-                        className="rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-2)] px-3 py-2.5 text-left text-xs text-[var(--nbos-ink-primary)] transition-colors hover:border-[var(--nbos-accent)] cursor-pointer"
+                        className="nbos-focusable rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-bg-canvas)] px-3.5 py-3 text-left text-xs font-medium text-[var(--nbos-ink-primary)] transition-colors hover:border-[var(--nbos-accent)] hover:bg-[var(--nbos-tint-ice)] cursor-pointer"
                       >
                         {q}
                       </button>
@@ -400,14 +399,14 @@ export default function AIAssistantPage() {
                   {messages.map((m) => (
                     <article
                       key={m.id}
-                      className={`rounded-[var(--nbos-radius-md)] border p-4 ${
+                      className={`rounded-[var(--nbos-radius-md)] border p-4 sm:p-5 ${
                         m.role === "user"
-                          ? "border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-2)]"
+                          ? "border-[var(--nbos-tint-ice-border)] bg-[var(--nbos-tint-ice)]"
                           : "border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)]"
                       }`}
                     >
                       <div className="mb-2 flex flex-wrap items-center justify-between gap-2 text-[11px] text-[var(--nbos-ink-muted)]">
-                        <span className="font-semibold uppercase tracking-[0.04em] text-[var(--nbos-ink-secondary)]">
+                        <span className="font-bold uppercase tracking-[0.05em] text-[var(--nbos-ink-secondary)]">
                           {m.role === "user" ? "You" : "NBOS Intelligence"}
                         </span>
                         {m.role === "assistant" && (
@@ -443,7 +442,7 @@ export default function AIAssistantPage() {
 
                       {m.citations.length > 0 && (
                         <div className="mt-3 space-y-1.5 border-t border-[var(--nbos-border-subtle)] pt-3">
-                          <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--nbos-ink-muted)]">
+                          <p className="text-[11px] font-bold uppercase tracking-[0.04em] text-[var(--nbos-ink-muted)]">
                             Verified Citations ({m.citations.length})
                           </p>
                           <div className="grid gap-2 sm:grid-cols-2">
@@ -452,10 +451,10 @@ export default function AIAssistantPage() {
                               return (
                                 <div
                                   key={`${c.source_id}-${idx}`}
-                                  className="rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-2)] p-2.5 text-xs"
+                                  className="rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-bg-canvas)] p-2.5 text-xs"
                                 >
                                   <div className="flex items-center justify-between gap-2">
-                                    <span className="inline-flex items-center gap-1 font-medium">
+                                    <span className="inline-flex items-center gap-1 font-semibold">
                                       <FileText className="h-3 w-3 shrink-0" />
                                       {href ? (
                                         <Link
@@ -486,7 +485,7 @@ export default function AIAssistantPage() {
 
                       {m.proposed_actions.length > 0 && (
                         <div className="mt-3 space-y-2 border-t border-[var(--nbos-border-subtle)] pt-3">
-                          <p className="text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--nbos-ink-muted)]">
+                          <p className="text-[11px] font-bold uppercase tracking-[0.04em] text-[var(--nbos-ink-muted)]">
                             Proposed Actions (Approval Required)
                           </p>
                           {m.proposed_actions.map((prop) => (
@@ -495,7 +494,7 @@ export default function AIAssistantPage() {
                               className="rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-accent)]/40 bg-[var(--nbos-accent-tint)] p-3 text-xs"
                             >
                               <div className="flex flex-wrap items-center justify-between gap-2">
-                                <span className="font-semibold text-[var(--nbos-ink-primary)]">
+                                <span className="font-bold text-[var(--nbos-ink-primary)]">
                                   {prop.preview_summary}
                                 </span>
                                 <Badge
@@ -510,7 +509,7 @@ export default function AIAssistantPage() {
                                   {prop.status}
                                 </Badge>
                               </div>
-                              <pre className="nbos-mono mt-2 overflow-x-auto rounded bg-[var(--nbos-surface-1)] p-2 text-[11px]">
+                              <pre className="nbos-mono mt-2 overflow-x-auto rounded bg-[var(--nbos-surface-1)] p-2.5 text-[11px]">
                                 {JSON.stringify(prop.arguments_json, null, 2)}
                               </pre>
                               {prop.status === "pending" && canApprove && (
@@ -545,7 +544,7 @@ export default function AIAssistantPage() {
 
                   {streamingText && (
                     <article className="rounded-[var(--nbos-radius-md)] border border-[var(--nbos-accent)]/40 bg-[var(--nbos-surface-1)] p-4">
-                      <p className="mb-1 text-[11px] font-semibold uppercase tracking-[0.04em] text-[var(--nbos-accent)]">
+                      <p className="mb-1 text-[11px] font-bold uppercase tracking-[0.04em] text-[var(--nbos-accent)]">
                         NBOS Intelligence (Streaming...)
                       </p>
                       <p className="whitespace-pre-wrap text-sm leading-relaxed">
@@ -559,7 +558,7 @@ export default function AIAssistantPage() {
 
             <form
               onSubmit={handleSubmit}
-              className="border-t border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-2)] p-4"
+              className="border-t border-[var(--nbos-border-subtle)] bg-[var(--nbos-bg-canvas)] p-4 sm:p-5"
             >
               <FormField label="Business Question" htmlFor="ai-prompt">
                 <Textarea

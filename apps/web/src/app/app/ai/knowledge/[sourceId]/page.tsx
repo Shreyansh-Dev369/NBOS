@@ -8,6 +8,8 @@ import { AISubNav } from "@/components/ai/ai-subnav";
 import { AppShell } from "@/components/shell/app-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { MetricStrip } from "@/components/ui/metric-card";
+import { PagePanel } from "@/components/ui/page-panel";
 import { ErrorState, LoadingState } from "@/components/ui/state-view";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
@@ -76,12 +78,14 @@ export default function KnowledgeDocumentDetailPage() {
   return (
     <AppShell
       title={doc ? doc.title : "Knowledge Document"}
-      subtitle={doc ? `${doc.filename || doc.source_type} · Version ${doc.version ?? 1}` : ""}
+      subtitle={
+        doc ? `${doc.filename || doc.source_type} · Version ${doc.version ?? 1}` : ""
+      }
       actions={
         <div className="flex flex-wrap items-center gap-2">
           <Link
             href="/app/ai/knowledge"
-            className="inline-flex h-9 items-center gap-1.5 rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] px-3 text-xs font-medium hover:bg-[var(--nbos-surface-2)]"
+            className="inline-flex h-8 items-center gap-1.5 rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] px-3 text-xs font-semibold hover:bg-[var(--nbos-surface-2)]"
           >
             <ArrowLeft className="h-3.5 w-3.5" />
             All documents
@@ -130,57 +134,33 @@ export default function KnowledgeDocumentDetailPage() {
             </div>
           )}
 
-          <section className="grid divide-y divide-[var(--nbos-border-subtle)] border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-            <div className="p-4">
-              <p className="text-[11px] uppercase text-[var(--nbos-ink-muted)]">
-                Status
-              </p>
-              <div className="mt-1">
-                <Badge
-                  tone={
-                    doc.status === "indexed"
-                      ? "success"
-                      : doc.status === "failed"
-                        ? "danger"
-                        : "warning"
-                  }
-                >
-                  {doc.status}
-                </Badge>
-              </div>
-            </div>
-            <div className="p-4">
-              <p className="text-[11px] uppercase text-[var(--nbos-ink-muted)]">
-                Access Permission
-              </p>
-              <p className="nbos-mono mt-1 text-xs font-medium">
-                {doc.required_permission}
-              </p>
-            </div>
-            <div className="p-4">
-              <p className="text-[11px] uppercase text-[var(--nbos-ink-muted)]">
-                Embedding Index
-              </p>
-              <p className="nbos-mono mt-1 text-xs">
-                {doc.embedding_dim
-                  ? `${doc.embedding_provider}/${doc.embedding_model} (${doc.embedding_dim}d)`
-                  : "Not indexed"}
-              </p>
-            </div>
-            <div className="p-4">
-              <p className="text-[11px] uppercase text-[var(--nbos-ink-muted)]">
-                SHA-256 Digest
-              </p>
-              <p className="nbos-mono mt-1 truncate text-xs">
-                {doc.content_sha256 || "—"}
-              </p>
-            </div>
-          </section>
+          <MetricStrip
+            items={[
+              {
+                label: "Status",
+                value: doc.status,
+                tone:
+                  doc.status === "indexed"
+                    ? "success"
+                    : doc.status === "failed"
+                      ? "danger"
+                      : "warning",
+              },
+              { label: "Access Permission", value: doc.required_permission },
+              {
+                label: "Embedding Index",
+                value: doc.embedding_dim
+                  ? `${doc.embedding_provider} (${doc.embedding_dim}d)`
+                  : "Not indexed",
+              },
+              {
+                label: "SHA-256 Digest",
+                value: doc.content_sha256 ? `${doc.content_sha256.slice(0, 14)}…` : "—",
+              },
+            ]}
+          />
 
-          <section className="rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-5">
-            <h2 className="mb-3 text-sm font-semibold">
-              Indexed Chunks ({doc.chunks.length})
-            </h2>
+          <PagePanel title={`Indexed Chunks (${doc.chunks.length})`}>
             {doc.chunks.length === 0 ? (
               <p className="text-xs text-[var(--nbos-ink-muted)]">
                 No chunks currently stored for this document.
@@ -190,27 +170,27 @@ export default function KnowledgeDocumentDetailPage() {
                 {doc.chunks.map((c) => (
                   <div
                     key={c.id}
-                    className="rounded border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-2)] p-3 text-xs"
+                    className="rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-bg-canvas)] p-3.5 text-xs"
                   >
-                    <div className="mb-1 flex flex-wrap items-center justify-between gap-2">
-                      <span className="font-semibold">
+                    <div className="mb-1.5 flex flex-wrap items-center justify-between gap-2">
+                      <span className="font-bold">
                         Chunk #{c.chunk_index + 1}
                         {c.heading ? ` · ${c.heading}` : ""}
                         {c.page_number ? ` · Page ${c.page_number}` : ""}
                       </span>
-                      <span className="nbos-mono text-[11px] text-[var(--nbos-ink-muted)]">
+                      <Badge tone={c.embedding_dim ? "success" : "neutral"}>
                         ~{c.token_estimate} tok ·{" "}
                         {c.embedding_dim ? `${c.embedding_dim}d vector` : "unembedded"}
-                      </span>
+                      </Badge>
                     </div>
-                    <p className="whitespace-pre-wrap text-[var(--nbos-ink-secondary)]">
+                    <p className="whitespace-pre-wrap leading-relaxed text-[var(--nbos-ink-secondary)]">
                       {c.content}
                     </p>
                   </div>
                 ))}
               </div>
             )}
-          </section>
+          </PagePanel>
         </div>
       ) : null}
     </AppShell>

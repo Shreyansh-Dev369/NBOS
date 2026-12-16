@@ -10,6 +10,7 @@ import { Button } from "@/components/ui/button";
 import { DataTable, type TableColumn } from "@/components/ui/data-table";
 import { Dialog } from "@/components/ui/dialog";
 import { FormField, Input, Select, Textarea } from "@/components/ui/form-field";
+import { PagePanel } from "@/components/ui/page-panel";
 import { ErrorState, LoadingState } from "@/components/ui/state-view";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
@@ -63,18 +64,15 @@ export default function AIKnowledgePage() {
     null
   );
 
-  // Upload form
   const [uploadTitle, setUploadTitle] = useState("");
   const [uploadCollection, setUploadCollection] = useState("");
   const [uploadPermission, setUploadPermission] = useState("ai.use");
   const [uploadFile, setUploadFile] = useState<File | null>(null);
 
-  // Collection form
   const [collName, setCollName] = useState("");
   const [collDesc, setCollDesc] = useState("");
   const [collPerm, setCollPerm] = useState("ai.use");
 
-  // Search preview
   const [searchQuery, setSearchQuery] = useState("");
   const [searchHits, setSearchHits] = useState<RAGRetrievedChunkRead[] | null>(
     null
@@ -235,7 +233,7 @@ export default function AIKnowledgePage() {
         <div>
           <Link
             href={`/app/ai/knowledge/${s.id}`}
-            className="font-medium text-[var(--nbos-ink-primary)] hover:text-[var(--nbos-accent)] hover:underline"
+            className="font-semibold text-[var(--nbos-ink-primary)] hover:text-[var(--nbos-accent)] hover:underline"
           >
             {s.title}
           </Link>
@@ -339,10 +337,7 @@ export default function AIKnowledgePage() {
 
       <div className="space-y-6">
         {canWrite && (
-          <section className="rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] p-5">
-            <h2 className="mb-3 text-sm font-semibold">
-              Upload & Ingest Business Document
-            </h2>
+          <PagePanel title="Upload & Ingest Business Document">
             <form
               onSubmit={handleUpload}
               className="grid gap-3 md:grid-cols-12 md:items-end"
@@ -419,13 +414,13 @@ export default function AIKnowledgePage() {
                 </Button>
               </div>
             </form>
-          </section>
+          </PagePanel>
         )}
 
         <div className="grid gap-6 lg:grid-cols-12">
           <div className="space-y-4 lg:col-span-8">
             <div className="flex flex-wrap items-center justify-between gap-3">
-              <h2 className="text-sm font-semibold uppercase tracking-[0.05em] text-[var(--nbos-ink-secondary)]">
+              <h2 className="text-sm font-bold uppercase tracking-[0.05em] text-[var(--nbos-ink-secondary)]">
                 Authorized Documents ({data.sources.length})
               </h2>
               <div className="w-56">
@@ -458,10 +453,7 @@ export default function AIKnowledgePage() {
           </div>
 
           <aside className="space-y-4 lg:col-span-4">
-            <section className="rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-4">
-              <h2 className="mb-3 text-sm font-semibold">
-                Semantic Retrieval Check
-              </h2>
+            <PagePanel title="Semantic Retrieval Check">
               <form onSubmit={handleSearch} className="space-y-3">
                 <FormField label="Search Query" htmlFor="rag-q">
                   <Input
@@ -494,12 +486,12 @@ export default function AIKnowledgePage() {
                     searchHits.map((hit) => (
                       <div
                         key={hit.chunk_id}
-                        className="rounded border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-2)] p-2.5 text-xs"
+                        className="rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-bg-canvas)] p-2.5 text-xs"
                       >
                         <div className="flex items-center justify-between gap-2">
                           <Link
                             href={`/app/ai/knowledge/${hit.source_id}`}
-                            className="font-medium text-[var(--nbos-accent)] hover:underline"
+                            className="font-semibold text-[var(--nbos-accent)] hover:underline"
                           >
                             {hit.document_title}
                           </Link>
@@ -515,7 +507,7 @@ export default function AIKnowledgePage() {
                   )}
                 </div>
               )}
-            </section>
+            </PagePanel>
           </aside>
         </div>
       </div>
@@ -527,8 +519,9 @@ export default function AIKnowledgePage() {
         onClose={() => setCollectionModal(false)}
       >
         <form onSubmit={handleCreateCollection} className="space-y-4">
-          <FormField label="Collection Name" required>
+          <FormField label="Collection Name" htmlFor="coll-name" required>
             <Input
+              id="coll-name"
               required
               minLength={2}
               value={collName}
@@ -536,14 +529,16 @@ export default function AIKnowledgePage() {
               placeholder="Finance & Compliance Policies"
             />
           </FormField>
-          <FormField label="Description">
+          <FormField label="Description" htmlFor="coll-desc">
             <Textarea
+              id="coll-desc"
               value={collDesc}
               onChange={(e) => setCollDesc(e.target.value)}
             />
           </FormField>
-          <FormField label="Required Permission">
+          <FormField label="Required Permission" htmlFor="coll-perm">
             <Select
+              id="coll-perm"
               value={collPerm}
               onChange={(e) => setCollPerm(e.target.value)}
             >

@@ -1,22 +1,54 @@
 "use client";
 
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useState, type FormEvent } from "react";
+import { Building2, Check, KeyRound } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { FormField, Input, Select } from "@/components/ui/form-field";
-import { NbosMark } from "@/components/ui/nbos-mark";
+import { NbosWordmark } from "@/components/ui/nbos-mark";
 import { ErrorState, LoadingState } from "@/components/ui/state-view";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import type { OrganizationRead } from "@/lib/types";
 
 const MODULE_OPTIONS = [
-  { code: "tasks", name: "Task Management", deps: [] as string[] },
-  { code: "erp_core", name: "ERP Core", deps: [] as string[] },
-  { code: "crm", name: "CRM", deps: ["tasks", "erp_core"] },
-  { code: "finance", name: "Finance", deps: ["erp_core"] },
-  { code: "projects", name: "Project Management", deps: ["tasks"] },
-  { code: "ai_assistant", name: "AI Business Intelligence", deps: [] as string[] },
+  {
+    code: "tasks",
+    name: "Task Management",
+    summary: "Shared lists, Kanban boards, priorities & dependencies",
+    deps: [] as string[],
+  },
+  {
+    code: "erp_core",
+    name: "ERP Core",
+    summary: "Products, SKUs, inventory movements, customers & vendors",
+    deps: [] as string[],
+  },
+  {
+    code: "crm",
+    name: "CRM",
+    summary: "Leads, conversion to ERP customers, pipeline & deals",
+    deps: ["tasks", "erp_core"],
+  },
+  {
+    code: "finance",
+    name: "Finance",
+    summary: "Income/expenses, multi-line invoices, payments & exports",
+    deps: ["erp_core"],
+  },
+  {
+    code: "projects",
+    name: "Project Management",
+    summary: "Milestones, project members & task-derived progress",
+    deps: ["tasks"],
+  },
+  {
+    code: "ai_assistant",
+    name: "AI Business Intelligence",
+    summary: "Grounded business assistant, RAG & approval-gated actions",
+    deps: [] as string[],
+  },
 ];
 
 function slugify(value: string): string {
@@ -121,32 +153,39 @@ export default function OnboardingPage() {
   };
 
   return (
-    <div className="min-h-screen bg-[var(--nbos-bg-canvas)] px-4 py-12">
-      <div className="mx-auto max-w-3xl space-y-6">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-2.5">
-            <NbosMark size={22} />
-            <span className="text-sm font-semibold tracking-tight">
-              NBOS Workspace Setup
+    <div className="min-h-screen bg-[var(--nbos-bg-canvas)] px-4 py-10 sm:px-6">
+      <div className="mx-auto max-w-4xl space-y-6">
+        <div className="flex flex-wrap items-center justify-between gap-3 rounded-[var(--nbos-radius-lg)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] px-5 py-4 shadow-[var(--nbos-shadow-card)]">
+          <Link href="/">
+            <NbosWordmark size={24} />
+          </Link>
+          <div className="flex items-center gap-3 text-xs">
+            <span className="nbos-mono rounded-full bg-[var(--nbos-tint-ice)] px-3 py-1 font-medium text-[var(--nbos-accent)]">
+              Step 2 of 2 · Workspace Setup
             </span>
+            <span className="text-[var(--nbos-ink-muted)]">{user.email}</span>
           </div>
-          <span className="text-xs text-[var(--nbos-ink-muted)]">
-            Signed in as {user.email}
-          </span>
         </div>
 
         {error && <ErrorState title="Setup error" message={error} />}
 
-        <div className="border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] p-6 sm:p-8">
-          <h1 className="text-xl font-semibold tracking-tight">
-            Establish an organization
-          </h1>
-          <p className="mt-1 text-xs text-[var(--nbos-ink-muted)]">
-            Creates an isolated multi-tenant workspace with default roles,
-            permissions, and your selected operational modules.
-          </p>
+        <div className="rounded-[var(--nbos-radius-xl)] border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] p-6 shadow-[var(--nbos-shadow-card)] sm:p-8">
+          <div className="flex items-start gap-3 border-b border-[var(--nbos-border-subtle)] pb-5">
+            <span className="inline-flex h-10 w-10 shrink-0 items-center justify-center rounded-[10px] bg-[var(--nbos-tint-ice)] text-[var(--nbos-accent)]">
+              <Building2 className="h-5 w-5" />
+            </span>
+            <div>
+              <h1 className="text-xl font-extrabold tracking-[-0.02em] text-[var(--nbos-ink-primary)]">
+                Establish an organization
+              </h1>
+              <p className="mt-1 text-xs leading-relaxed text-[var(--nbos-ink-muted)]">
+                Creates an isolated multi-tenant workspace with default roles,
+                permissions, and your selected operational modules.
+              </p>
+            </div>
+          </div>
 
-          <form onSubmit={(e) => void onCreateOrg(e)} className="mt-6 space-y-5">
+          <form onSubmit={(e) => void onCreateOrg(e)} className="mt-6 space-y-6">
             <div className="grid gap-4 sm:grid-cols-2">
               <FormField label="Organization Name" htmlFor="org-name" required>
                 <Input
@@ -217,34 +256,51 @@ export default function OnboardingPage() {
               </div>
             </div>
 
-            <div className="space-y-2 border-t border-[var(--nbos-border-subtle)] pt-4">
-              <p className="text-xs font-semibold uppercase tracking-[0.05em] text-[var(--nbos-ink-secondary)]">
-                Select initial modules
-              </p>
-              <div className="grid gap-2 sm:grid-cols-2">
+            <div className="space-y-3 border-t border-[var(--nbos-border-subtle)] pt-5">
+              <div className="flex items-center justify-between">
+                <p className="text-xs font-bold uppercase tracking-[0.05em] text-[var(--nbos-ink-secondary)]">
+                  Select initial modules
+                </p>
+                <span className="nbos-mono text-xs text-[var(--nbos-ink-muted)]">
+                  {selectedModules.length} of {MODULE_OPTIONS.length} selected
+                </span>
+              </div>
+              <div className="grid gap-2.5 sm:grid-cols-2">
                 {MODULE_OPTIONS.map((mod) => {
                   const checked = selectedModules.includes(mod.code);
                   return (
                     <label
                       key={mod.code}
-                      className={`flex cursor-pointer items-start gap-2.5 border p-3 text-xs ${
+                      className={`flex cursor-pointer items-start gap-3 rounded-[var(--nbos-radius-md)] border p-3.5 text-xs transition-colors ${
                         checked
-                          ? "border-[var(--nbos-accent)] bg-[var(--nbos-accent-tint)]"
-                          : "border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)]"
+                          ? "border-[var(--nbos-accent)] bg-[var(--nbos-tint-ice)]"
+                          : "border-[var(--nbos-border-subtle)] bg-[var(--nbos-bg-canvas)]/50 hover:bg-[var(--nbos-surface-2)]/50"
                       }`}
                     >
                       <input
                         type="checkbox"
                         checked={checked}
                         onChange={() => toggleModule(mod.code)}
-                        className="mt-0.5"
+                        className="sr-only"
                       />
+                      <span
+                        className={`mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center rounded border ${
+                          checked
+                            ? "border-[var(--nbos-accent)] bg-[var(--nbos-accent)] text-white"
+                            : "border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)]"
+                        }`}
+                      >
+                        {checked && <Check className="h-3 w-3" />}
+                      </span>
                       <div>
-                        <span className="block font-medium text-[var(--nbos-ink-primary)]">
+                        <span className="block text-sm font-bold text-[var(--nbos-ink-primary)]">
                           {mod.name}
                         </span>
+                        <span className="mt-0.5 block text-[11px] text-[var(--nbos-ink-secondary)]">
+                          {mod.summary}
+                        </span>
                         {mod.deps.length > 0 && (
-                          <span className="text-[11px] text-[var(--nbos-ink-muted)]">
+                          <span className="nbos-mono mt-1 block text-[10px] text-[var(--nbos-ink-muted)]">
                             Requires: {mod.deps.join(", ")}
                           </span>
                         )}
@@ -255,16 +311,21 @@ export default function OnboardingPage() {
               </div>
             </div>
 
-            <Button type="submit" loading={submitting}>
-              Initialize organization workspace
-            </Button>
+            <div className="flex justify-end">
+              <Button type="submit" size="lg" loading={submitting}>
+                Initialize organization workspace
+              </Button>
+            </div>
           </form>
         </div>
 
-        <div className="border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-6">
-          <h2 className="text-sm font-semibold">
-            Or accept an organization invitation
-          </h2>
+        <div className="rounded-[var(--nbos-radius-lg)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-6">
+          <div className="flex items-center gap-2">
+            <KeyRound className="h-4 w-4 text-[var(--nbos-accent)]" />
+            <h2 className="text-sm font-bold text-[var(--nbos-ink-primary)]">
+              Or accept an organization invitation
+            </h2>
+          </div>
           <form
             onSubmit={(e) => void onAcceptInvite(e)}
             className="mt-3 flex flex-col gap-3 sm:flex-row"

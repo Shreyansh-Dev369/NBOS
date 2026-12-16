@@ -30,7 +30,7 @@ export function AISubNav() {
   return (
     <nav
       aria-label="AI Intelligence Navigation"
-      className="mb-6 flex flex-wrap gap-1.5 border-b border-[var(--nbos-border-subtle)] pb-3"
+      className="mb-6 inline-flex flex-wrap gap-1 rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-2)] p-1"
     >
       {AI_TABS.filter((t) => !t.permission || hasPermission(t.permission)).map(
         (tab) => {
@@ -41,10 +41,10 @@ export function AISubNav() {
             <Link
               key={tab.href}
               href={tab.href}
-              className={`nbos-focusable rounded-[var(--nbos-radius-sm)] border px-3 py-1.5 text-xs font-medium transition-colors ${
+              className={`nbos-focusable rounded-[var(--nbos-radius-sm)] px-3 py-1.5 text-xs font-semibold transition-colors ${
                 active
-                  ? "border-[var(--nbos-accent)] bg-[var(--nbos-accent)] text-[var(--nbos-accent-contrast)]"
-                  : "border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] text-[var(--nbos-ink-secondary)] hover:bg-[var(--nbos-surface-2)]"
+                  ? "bg-[var(--nbos-surface-1)] text-[var(--nbos-ink-primary)] shadow-[0_1px_2px_rgba(17,19,24,0.06)]"
+                  : "text-[var(--nbos-ink-secondary)] hover:text-[var(--nbos-ink-primary)]"
               }`}
             >
               {tab.label}

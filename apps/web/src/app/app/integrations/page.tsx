@@ -7,6 +7,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DataTable, type TableColumn } from "@/components/ui/data-table";
 import { FormField, Input } from "@/components/ui/form-field";
+import { PagePanel } from "@/components/ui/page-panel";
 import { ErrorState, LoadingState } from "@/components/ui/state-view";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
@@ -95,7 +96,7 @@ export default function IntegrationsAndAIPage() {
     {
       key: "title",
       header: "Knowledge Source",
-      render: (s) => <span className="font-medium">{s.title}</span>,
+      render: (s) => <span className="font-semibold">{s.title}</span>,
     },
     {
       key: "perm",
@@ -130,18 +131,19 @@ export default function IntegrationsAndAIPage() {
         <div className="space-y-8">
           {displayError && <ErrorState message={displayError} onRetry={reload} />}
 
-          <section className="space-y-3">
-            <h2 className="text-sm font-semibold uppercase tracking-[0.05em] text-[var(--nbos-ink-secondary)]">
-              External & MCP Connectors
-            </h2>
-            <div className="divide-y divide-[var(--nbos-border-subtle)] border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)]">
+          <PagePanel
+            title="External & MCP Connectors"
+            subtitle="Connectors stay cleanly disconnected until credentials and sync handlers are active."
+            padded={false}
+          >
+            <div className="divide-y divide-[var(--nbos-border-subtle)]">
               {data.integrations.map((intg) => (
                 <div
                   key={intg.provider_code}
                   className="flex flex-col justify-between gap-2 p-4 sm:flex-row sm:items-center"
                 >
                   <div>
-                    <p className="text-sm font-medium">{intg.display_name}</p>
+                    <p className="text-sm font-semibold">{intg.display_name}</p>
                     <p className="nbos-mono text-xs text-[var(--nbos-ink-muted)]">
                       {intg.provider_code} · Credentials must be configured in
                       backend secrets before enabling live sync.
@@ -151,41 +153,36 @@ export default function IntegrationsAndAIPage() {
                 </div>
               ))}
             </div>
-          </section>
+          </PagePanel>
 
           {data.aiStatus && (
             <section className="space-y-4">
-              <div className="border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] p-5">
-                <div className="flex flex-wrap items-center justify-between gap-3">
-                  <div>
-                    <h2 className="text-sm font-semibold">
-                      AI Provider Adapter Status
-                    </h2>
-                    <p className="mt-1 text-xs text-[var(--nbos-ink-secondary)]">
-                      {data.aiStatus.message}
-                    </p>
-                  </div>
+              <PagePanel
+                title="AI Provider Adapter Status"
+                subtitle={data.aiStatus.message}
+                action={
                   <Badge tone={data.aiStatus.configured ? "success" : "warning"}>
                     {data.aiStatus.configured ? "Configured" : "Unconfigured"}
                   </Badge>
-                </div>
-                <div className="mt-3 flex flex-wrap gap-3 text-xs">
+                }
+              >
+                <div className="flex flex-wrap gap-4 text-xs">
                   <Link
                     href="/app/ai"
-                    className="font-medium text-[var(--nbos-accent)] hover:underline"
+                    className="font-semibold text-[var(--nbos-accent)] hover:underline"
                   >
                     Open AI Assistant →
                   </Link>
                   <Link
                     href="/app/ai/knowledge"
-                    className="font-medium text-[var(--nbos-accent)] hover:underline"
+                    className="font-semibold text-[var(--nbos-accent)] hover:underline"
                   >
                     Knowledge Base Documents →
                   </Link>
                   {hasPermission("ai.usage.read") && (
                     <Link
                       href="/app/ai/usage"
-                      className="font-medium text-[var(--nbos-accent)] hover:underline"
+                      className="font-semibold text-[var(--nbos-accent)] hover:underline"
                     >
                       Usage & Quotas →
                     </Link>
@@ -196,7 +193,7 @@ export default function IntegrationsAndAIPage() {
                     <span className="text-[var(--nbos-ink-muted)]">
                       LLM Provider:{" "}
                     </span>
-                    <span className="nbos-mono">
+                    <span className="nbos-mono font-medium">
                       {data.aiStatus.llm_provider} ({data.aiStatus.llm_model})
                     </span>
                   </div>
@@ -204,38 +201,40 @@ export default function IntegrationsAndAIPage() {
                     <span className="text-[var(--nbos-ink-muted)]">
                       Embedding Provider:{" "}
                     </span>
-                    <span className="nbos-mono">
+                    <span className="nbos-mono font-medium">
                       {data.aiStatus.embedding_provider} (
                       {data.aiStatus.embedding_model})
                     </span>
                   </div>
                 </div>
-              </div>
+              </PagePanel>
 
               {hasPermission("ai.knowledge.write") && (
-                <form
-                  onSubmit={(e) => void onRegisterSource(e)}
-                  className="flex flex-col gap-3 border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-4 sm:flex-row sm:items-end"
-                >
-                  <div className="flex-1">
-                    <FormField
-                      label="Register Tenant Knowledge Source"
-                      htmlFor="kb-title"
-                      required
-                    >
-                      <Input
-                        id="kb-title"
+                <PagePanel title="Register Tenant Knowledge Source">
+                  <form
+                    onSubmit={(e) => void onRegisterSource(e)}
+                    className="flex flex-col gap-3 sm:flex-row sm:items-end"
+                  >
+                    <div className="flex-1">
+                      <FormField
+                        label="Knowledge Source Title"
+                        htmlFor="kb-title"
                         required
-                        value={sourceTitle}
-                        onChange={(e) => setSourceTitle(e.target.value)}
-                        placeholder="Standard Operating Procedures v1"
-                      />
-                    </FormField>
-                  </div>
-                  <Button type="submit" loading={submitting}>
-                    Register source
-                  </Button>
-                </form>
+                      >
+                        <Input
+                          id="kb-title"
+                          required
+                          value={sourceTitle}
+                          onChange={(e) => setSourceTitle(e.target.value)}
+                          placeholder="Standard Operating Procedures v1"
+                        />
+                      </FormField>
+                    </div>
+                    <Button type="submit" loading={submitting}>
+                      Register source
+                    </Button>
+                  </form>
+                </PagePanel>
               )}
 
               <DataTable

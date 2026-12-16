@@ -1,13 +1,14 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Plus } from "lucide-react";
+import { Plus, Search } from "lucide-react";
 import { AppShell } from "@/components/shell/app-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DataTable, type TableColumn } from "@/components/ui/data-table";
 import { Dialog } from "@/components/ui/dialog";
 import { FormField, Input, Select } from "@/components/ui/form-field";
+import { MetricStrip } from "@/components/ui/metric-card";
 import { ErrorState, LoadingState } from "@/components/ui/state-view";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
@@ -24,7 +25,13 @@ import type {
   PaginatedResponse,
 } from "@/lib/types";
 
-type ErpTab = "products" | "customers" | "vendors" | "sales" | "purchases" | "departments";
+type ErpTab =
+  | "products"
+  | "customers"
+  | "vendors"
+  | "sales"
+  | "purchases"
+  | "departments";
 
 interface ErpBundle {
   summary: ERPOverviewSummary;
@@ -168,7 +175,9 @@ export default function ErpCorePage() {
             product_id: String(fd.get("product_id") || "") || null,
             quantity: String(fd.get("quantity") || "1"),
             unit_price: String(fd.get("unit_price") || "0.00"),
-            sale_date: String(fd.get("sale_date") || new Date().toISOString().slice(0, 10)),
+            sale_date: String(
+              fd.get("sale_date") || new Date().toISOString().slice(0, 10)
+            ),
             status: String(fd.get("status") || "confirmed"),
           }),
         });
@@ -245,7 +254,7 @@ export default function ErpCorePage() {
       header: "Product / Service",
       render: (p) => (
         <div>
-          <p className="font-medium">{p.name}</p>
+          <p className="font-semibold">{p.name}</p>
           <p className="text-xs text-[var(--nbos-ink-muted)]">{p.category}</p>
         </div>
       ),
@@ -260,7 +269,7 @@ export default function ErpCorePage() {
       header: "Unit Price",
       align: "right",
       render: (p) => (
-        <span className="nbos-mono text-xs">
+        <span className="nbos-mono text-xs font-medium">
           {p.currency} {p.unit_price}
         </span>
       ),
@@ -274,7 +283,7 @@ export default function ErpCorePage() {
           <button
             type="button"
             onClick={() => void openStockModal(p)}
-            className="nbos-mono text-xs font-medium text-[var(--nbos-accent)] hover:underline cursor-pointer"
+            className="nbos-mono text-xs font-semibold text-[var(--nbos-accent)] hover:underline cursor-pointer"
           >
             {p.stock_quantity} units
           </button>
@@ -295,7 +304,7 @@ export default function ErpCorePage() {
       header: "Customer",
       render: (c) => (
         <div>
-          <p className="font-medium">{c.name}</p>
+          <p className="font-semibold">{c.name}</p>
           <p className="text-xs text-[var(--nbos-ink-muted)]">
             {c.company_name || "Individual"}
           </p>
@@ -324,7 +333,7 @@ export default function ErpCorePage() {
     {
       key: "name",
       header: "Vendor",
-      render: (v) => <span className="font-medium">{v.name}</span>,
+      render: (v) => <span className="font-semibold">{v.name}</span>,
     },
     {
       key: "cat",
@@ -348,7 +357,7 @@ export default function ErpCorePage() {
     {
       key: "customer",
       header: "Customer",
-      render: (s) => <span className="font-medium">{s.customer_name}</span>,
+      render: (s) => <span className="font-semibold">{s.customer_name}</span>,
     },
     {
       key: "product",
@@ -364,7 +373,7 @@ export default function ErpCorePage() {
       key: "total",
       header: "Total",
       align: "right",
-      render: (s) => <span className="nbos-mono font-medium">{s.total_amount}</span>,
+      render: (s) => <span className="nbos-mono font-semibold">{s.total_amount}</span>,
     },
   ];
 
@@ -377,7 +386,7 @@ export default function ErpCorePage() {
     {
       key: "vendor",
       header: "Vendor",
-      render: (p) => <span className="font-medium">{p.vendor_name}</span>,
+      render: (p) => <span className="font-semibold">{p.vendor_name}</span>,
     },
     {
       key: "product",
@@ -393,7 +402,7 @@ export default function ErpCorePage() {
       key: "total",
       header: "Total",
       align: "right",
-      render: (p) => <span className="nbos-mono font-medium">{p.total_amount}</span>,
+      render: (p) => <span className="nbos-mono font-semibold">{p.total_amount}</span>,
     },
   ];
 
@@ -406,7 +415,7 @@ export default function ErpCorePage() {
     {
       key: "name",
       header: "Department",
-      render: (d) => <span className="font-medium">{d.name}</span>,
+      render: (d) => <span className="font-semibold">{d.name}</span>,
     },
     {
       key: "active",
@@ -440,25 +449,26 @@ export default function ErpCorePage() {
           <ErrorState title="ERP operation error" message={activeError} onRetry={reload} />
         )}
 
-        <section className="grid divide-y divide-[var(--nbos-border-subtle)] border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] sm:grid-cols-5 sm:divide-x sm:divide-y-0">
-          {[
-            { label: "Catalog Items", val: String(data.summary.products_count) },
-            { label: "Customers", val: String(data.summary.customers_count) },
-            { label: "Vendors", val: String(data.summary.vendors_count) },
-            { label: "Sales Total", val: data.summary.sales_total },
-            { label: "Purchases Total", val: data.summary.purchases_total },
-          ].map((stat) => (
-            <div key={stat.label} className="p-3.5">
-              <p className="text-[11px] uppercase tracking-[0.05em] text-[var(--nbos-ink-muted)]">
-                {stat.label}
-              </p>
-              <p className="nbos-num mt-1 text-lg font-semibold">{stat.val}</p>
-            </div>
-          ))}
-        </section>
+        <MetricStrip
+          columnsClass="sm:grid-cols-5"
+          items={[
+            { label: "Catalog Items", value: data.summary.products_count },
+            { label: "Customers", value: data.summary.customers_count },
+            { label: "Vendors", value: data.summary.vendors_count },
+            {
+              label: "Sales Total",
+              value: data.summary.sales_total,
+              tone: "accent",
+            },
+            {
+              label: "Purchases Total",
+              value: data.summary.purchases_total,
+            },
+          ]}
+        />
 
-        <div className="flex flex-col justify-between gap-3 border-b border-[var(--nbos-border-subtle)] pb-4 sm:flex-row sm:items-center">
-          <div className="flex flex-wrap gap-1.5">
+        <div className="flex flex-col justify-between gap-3 rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-3 lg:flex-row lg:items-center">
+          <div className="inline-flex flex-wrap gap-1 rounded-[var(--nbos-radius-sm)] bg-[var(--nbos-surface-2)] p-1">
             {(
               [
                 ["products", "Products & Services"],
@@ -473,10 +483,10 @@ export default function ErpCorePage() {
                 key={code}
                 type="button"
                 onClick={() => setTab(code)}
-                className={`nbos-focusable rounded-[var(--nbos-radius-sm)] border px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                className={`nbos-focusable rounded-[var(--nbos-radius-sm)] px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                   tab === code
-                    ? "border-[var(--nbos-accent)] bg-[var(--nbos-accent)] text-[var(--nbos-accent-contrast)]"
-                    : "border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] text-[var(--nbos-ink-secondary)]"
+                    ? "bg-[var(--nbos-surface-1)] text-[var(--nbos-ink-primary)] shadow-[0_1px_2px_rgba(17,19,24,0.06)]"
+                    : "text-[var(--nbos-ink-secondary)] hover:text-[var(--nbos-ink-primary)]"
                 }`}
               >
                 {label}
@@ -485,12 +495,18 @@ export default function ErpCorePage() {
           </div>
 
           <div className="flex items-center gap-2">
-            <Input
-              placeholder="Search catalog, customers, vendors..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="h-8 w-56 text-xs"
-            />
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--nbos-ink-muted)]" />
+              <Input
+                placeholder="Search catalog, customers, vendors..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") reload();
+                }}
+                className="h-8 w-56 pl-8 text-xs"
+              />
+            </div>
             <Button variant="secondary" size="sm" onClick={reload}>
               Search
             </Button>
@@ -542,7 +558,13 @@ export default function ErpCorePage() {
                   <Input id="p-cat" name="category" defaultValue="General" />
                 </FormField>
                 <FormField label="Unit Price" htmlFor="p-price" required>
-                  <Input id="p-price" name="unit_price" type="number" step="0.01" required />
+                  <Input
+                    id="p-price"
+                    name="unit_price"
+                    type="number"
+                    step="0.01"
+                    required
+                  />
                 </FormField>
               </div>
               <label className="flex items-center gap-2 text-xs">
@@ -550,7 +572,13 @@ export default function ErpCorePage() {
                 Track physical inventory quantity
               </label>
               <FormField label="Opening Stock (if tracked)" htmlFor="p-stock">
-                <Input id="p-stock" name="stock_quantity" type="number" step="0.001" defaultValue="0" />
+                <Input
+                  id="p-stock"
+                  name="stock_quantity"
+                  type="number"
+                  step="0.001"
+                  defaultValue="0"
+                />
               </FormField>
             </>
           )}
@@ -617,10 +645,23 @@ export default function ErpCorePage() {
               </FormField>
               <div className="grid gap-3 sm:grid-cols-3">
                 <FormField label="Quantity" htmlFor="s-qty" required>
-                  <Input id="s-qty" name="quantity" type="number" step="0.001" defaultValue="1" required />
+                  <Input
+                    id="s-qty"
+                    name="quantity"
+                    type="number"
+                    step="0.001"
+                    defaultValue="1"
+                    required
+                  />
                 </FormField>
                 <FormField label="Unit Price" htmlFor="s-price" required>
-                  <Input id="s-price" name="unit_price" type="number" step="0.01" required />
+                  <Input
+                    id="s-price"
+                    name="unit_price"
+                    type="number"
+                    step="0.01"
+                    required
+                  />
                 </FormField>
                 <FormField label="Date" htmlFor="s-date" required>
                   <Input
@@ -659,10 +700,23 @@ export default function ErpCorePage() {
               </FormField>
               <div className="grid gap-3 sm:grid-cols-3">
                 <FormField label="Quantity" htmlFor="pur-qty" required>
-                  <Input id="pur-qty" name="quantity" type="number" step="0.001" defaultValue="1" required />
+                  <Input
+                    id="pur-qty"
+                    name="quantity"
+                    type="number"
+                    step="0.001"
+                    defaultValue="1"
+                    required
+                  />
                 </FormField>
                 <FormField label="Unit Cost" htmlFor="pur-cost" required>
-                  <Input id="pur-cost" name="unit_cost" type="number" step="0.01" required />
+                  <Input
+                    id="pur-cost"
+                    name="unit_cost"
+                    type="number"
+                    step="0.01"
+                    required
+                  />
                 </FormField>
                 <FormField label="Date" htmlFor="pur-date" required>
                   <Input
@@ -688,7 +742,7 @@ export default function ErpCorePage() {
             </>
           )}
 
-          <div className="flex justify-end gap-2">
+          <div className="flex justify-end gap-2 pt-2">
             <Button variant="secondary" onClick={() => setModalOpen(null)}>
               Cancel
             </Button>
@@ -708,13 +762,27 @@ export default function ErpCorePage() {
       >
         <div className="space-y-4">
           {canWrite && (
-            <form onSubmit={(e) => void handleAdjustStock(e)} className="space-y-3 border-b border-[var(--nbos-border-subtle)] pb-4">
+            <form
+              onSubmit={(e) => void handleAdjustStock(e)}
+              className="space-y-3 border-b border-[var(--nbos-border-subtle)] pb-4"
+            >
               <div className="grid gap-3 sm:grid-cols-2">
                 <FormField label="Quantity Delta (+/-)" htmlFor="adj-delta" required>
-                  <Input id="adj-delta" name="quantity_delta" type="number" step="0.001" required />
+                  <Input
+                    id="adj-delta"
+                    name="quantity_delta"
+                    type="number"
+                    step="0.001"
+                    required
+                  />
                 </FormField>
                 <FormField label="Reason" htmlFor="adj-notes" required>
-                  <Input id="adj-notes" name="notes" required placeholder="Cycle count" />
+                  <Input
+                    id="adj-notes"
+                    name="notes"
+                    required
+                    placeholder="Cycle count"
+                  />
                 </FormField>
               </div>
               <Button type="submit" size="sm" loading={submitting}>
@@ -726,12 +794,12 @@ export default function ErpCorePage() {
             {movements.map((m) => (
               <div key={m.id} className="flex items-center justify-between py-2">
                 <div>
-                  <p className="font-medium">
+                  <p className="font-semibold">
                     {m.movement_type} · {m.reference_type}
                   </p>
                   <p className="text-[var(--nbos-ink-muted)]">{m.notes}</p>
                 </div>
-                <span className="nbos-mono font-semibold">{m.quantity_delta}</span>
+                <span className="nbos-mono font-bold">{m.quantity_delta}</span>
               </div>
             ))}
           </div>

@@ -36,7 +36,7 @@ export default function AuditTrailPage() {
       key: "action",
       header: "Action",
       render: (e) => (
-        <span className="nbos-mono text-xs font-medium">{e.action}</span>
+        <span className="nbos-mono text-xs font-semibold">{e.action}</span>
       ),
     },
     {
@@ -84,11 +84,14 @@ export default function AuditTrailPage() {
       subtitle={`Append-only security and operational event history (${data.total} recorded events).`}
     >
       <div className="space-y-4">
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center">
+        <div className="flex flex-col gap-2 rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-3 sm:flex-row sm:items-center">
           <Input
             placeholder="Filter by exact action (e.g. module.configure)"
             value={actionFilter}
             onChange={(e) => setActionFilter(e.target.value)}
+            onKeyDown={(e) => {
+              if (e.key === "Enter") reload();
+            }}
             className="max-w-sm"
           />
           <Button variant="secondary" size="sm" onClick={reload}>

@@ -9,7 +9,10 @@ import { Button } from "@/components/ui/button";
 import { DataTable, type TableColumn } from "@/components/ui/data-table";
 import { Dialog } from "@/components/ui/dialog";
 import { FormField, Input, Select } from "@/components/ui/form-field";
+import { MetricStrip } from "@/components/ui/metric-card";
+import { PagePanel } from "@/components/ui/page-panel";
 import { ErrorState, LoadingState } from "@/components/ui/state-view";
+import { AreaTrendChart } from "@/components/ui/trend-chart";
 import { API_BASE_URL, ApiClientError, apiFetch } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useAsyncResource } from "@/lib/use-async-resource";
@@ -74,7 +77,12 @@ export default function FinancePage() {
   const [modal, setModal] = useState<"transaction" | "invoice" | null>(null);
   const [txKind, setTxKind] = useState<"income" | "expense">("expense");
   const [lines, setLines] = useState<DraftInvoiceLine[]>([
-    { description: "", quantity: "1.000", unit_price: "0.00", tax_rate_percent: "0.00" },
+    {
+      description: "",
+      quantity: "1.000",
+      unit_price: "0.00",
+      tax_rate_percent: "0.00",
+    },
   ]);
   const [submitting, setSubmitting] = useState(false);
   const [mutationError, setMutationError] = useState<string | null>(null);
@@ -152,9 +160,13 @@ export default function FinancePage() {
           ),
           description: String(fd.get("description") || ""),
           customer_id:
-            txKind === "income" ? String(fd.get("customer_id") || "") || null : null,
+            txKind === "income"
+              ? String(fd.get("customer_id") || "") || null
+              : null,
           vendor_id:
-            txKind === "expense" ? String(fd.get("vendor_id") || "") || null : null,
+            txKind === "expense"
+              ? String(fd.get("vendor_id") || "") || null
+              : null,
         }),
       });
       setModal(null);
@@ -192,7 +204,12 @@ export default function FinancePage() {
       });
       setModal(null);
       setLines([
-        { description: "", quantity: "1.000", unit_price: "0.00", tax_rate_percent: "0.00" },
+        {
+          description: "",
+          quantity: "1.000",
+          unit_price: "0.00",
+          tax_rate_percent: "0.00",
+        },
       ]);
       reload();
     } catch (err) {
@@ -215,7 +232,7 @@ export default function FinancePage() {
       header: "Description",
       render: (t) => (
         <div>
-          <p className="font-medium">{t.description}</p>
+          <p className="font-semibold">{t.description}</p>
           <p className="text-xs text-[var(--nbos-ink-muted)]">
             {t.category_name || "Uncategorized"}
             {t.customer_name ? ` · ${t.customer_name}` : ""}
@@ -236,7 +253,7 @@ export default function FinancePage() {
       header: "Amount",
       align: "right",
       render: (t) => (
-        <span className="nbos-mono font-medium">
+        <span className="nbos-mono font-semibold">
           {t.currency} {t.amount}
         </span>
       ),
@@ -250,7 +267,7 @@ export default function FinancePage() {
       render: (i) => (
         <Link
           href={`/app/finance/invoices/${i.id}`}
-          className="nbos-mono font-medium text-[var(--nbos-accent)] hover:underline"
+          className="nbos-mono font-semibold text-[var(--nbos-accent)] hover:underline"
         >
           {i.invoice_number}
         </Link>
@@ -259,7 +276,7 @@ export default function FinancePage() {
     {
       key: "customer",
       header: "Customer",
-      render: (i) => <span className="font-medium">{i.customer_name}</span>,
+      render: (i) => <span className="font-semibold">{i.customer_name}</span>,
     },
     {
       key: "status",
@@ -295,7 +312,7 @@ export default function FinancePage() {
       header: "Balance Due",
       align: "right",
       render: (i) => (
-        <span className="nbos-mono font-semibold">
+        <span className="nbos-mono font-bold">
           {i.currency} {i.balance_due}
         </span>
       ),
@@ -303,13 +320,13 @@ export default function FinancePage() {
   ];
 
   const activeError = mutationError ?? error;
-  const maxTrend = Math.max(
-    1,
-    ...data.summary.monthly_trends.flatMap((m) => [
-      Number(m.income),
-      Number(m.expense),
-    ])
-  );
+  const trendPoints = data.summary.monthly_trends.map((m) => ({
+    label: m.month,
+    value: Number(m.income),
+    secondaryValue: Number(m.expense),
+    displayValue: m.income,
+    secondaryDisplay: m.expense,
+  }));
 
   return (
     <AppShell
@@ -340,72 +357,43 @@ export default function FinancePage() {
         )}
 
         {/* Distinct Cash vs Invoiced vs Outstanding Strip */}
-        <section className="grid divide-y divide-[var(--nbos-border-subtle)] border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] sm:grid-cols-6 sm:divide-x sm:divide-y-0">
-          {[
-            { label: "Total Income", val: data.summary.total_income },
-            { label: "Total Expenses", val: data.summary.total_expenses },
-            { label: "Net Operating", val: data.summary.net_operating_difference },
-            { label: "Total Invoiced", val: data.summary.total_invoiced },
-            { label: "Cash Received", val: data.summary.cash_received },
+        <MetricStrip
+          columnsClass="sm:grid-cols-3 lg:grid-cols-6"
+          items={[
+            { label: "Total Income", value: data.summary.total_income, tone: "success" },
+            { label: "Total Expenses", value: data.summary.total_expenses },
+            { label: "Net Operating", value: data.summary.net_operating_difference },
+            { label: "Total Invoiced", value: data.summary.total_invoiced },
+            {
+              label: "Cash Received",
+              value: data.summary.cash_received,
+              tone: "success",
+            },
             {
               label: `Outstanding (${data.summary.overdue_invoices_count} overdue)`,
-              val: data.summary.outstanding_balance,
+              value: data.summary.outstanding_balance,
+              tone:
+                data.summary.overdue_invoices_count > 0 ? "warning" : "default",
             },
-          ].map((s) => (
-            <div key={s.label} className="p-3.5">
-              <p className="text-[11px] uppercase tracking-[0.04em] text-[var(--nbos-ink-muted)]">
-                {s.label}
-              </p>
-              <p className="nbos-num mt-1 text-base font-semibold">{s.val}</p>
-            </div>
-          ))}
-        </section>
+          ]}
+        />
 
-        {/* Real Monthly Trend Breakdown */}
         {data.summary.monthly_trends.length > 0 && (
-          <section className="border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-4">
-            <p className="mb-3 text-xs font-semibold uppercase tracking-[0.05em] text-[var(--nbos-ink-secondary)]">
-              Monthly Cashflow Trend (Database Ledger)
-            </p>
-            <div className="grid gap-3 sm:grid-cols-6">
-              {data.summary.monthly_trends.map((m) => (
-                <div key={m.month} className="space-y-1.5 border border-[var(--nbos-border-subtle)] p-2.5 text-xs">
-                  <span className="nbos-mono font-medium">{m.month}</span>
-                  <div className="space-y-1">
-                    <div className="flex justify-between text-[11px]">
-                      <span>In</span>
-                      <span className="nbos-mono">{m.income}</span>
-                    </div>
-                    <div className="h-1.5 w-full bg-[var(--nbos-surface-2)]">
-                      <div
-                        className="h-1.5 bg-[var(--nbos-success)]"
-                        style={{
-                          width: `${Math.min(100, (Number(m.income) / maxTrend) * 100)}%`,
-                        }}
-                      />
-                    </div>
-                    <div className="flex justify-between text-[11px]">
-                      <span>Out</span>
-                      <span className="nbos-mono">{m.expense}</span>
-                    </div>
-                    <div className="h-1.5 w-full bg-[var(--nbos-surface-2)]">
-                      <div
-                        className="h-1.5 bg-[var(--nbos-warning)]"
-                        style={{
-                          width: `${Math.min(100, (Number(m.expense) / maxTrend) * 100)}%`,
-                        }}
-                      />
-                    </div>
-                  </div>
-                </div>
-              ))}
-            </div>
-          </section>
+          <PagePanel
+            title="Monthly Cashflow Trend (Database Ledger)"
+            subtitle="Hover or focus points to compare recorded monthly income vs. expenses."
+          >
+            <AreaTrendChart
+              points={trendPoints}
+              primaryLabel="Income"
+              secondaryLabel="Expense"
+            />
+          </PagePanel>
         )}
 
         {/* Controls */}
-        <div className="flex flex-col justify-between gap-3 border-b border-[var(--nbos-border-subtle)] pb-4 lg:flex-row lg:items-center">
-          <div className="flex gap-1.5">
+        <div className="flex flex-col justify-between gap-3 rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-3 lg:flex-row lg:items-center">
+          <div className="inline-flex gap-1 rounded-[var(--nbos-radius-sm)] bg-[var(--nbos-surface-2)] p-1">
             {(
               [
                 ["invoices", "Invoices"],
@@ -416,10 +404,10 @@ export default function FinancePage() {
                 key={code}
                 type="button"
                 onClick={() => setTab(code)}
-                className={`nbos-focusable rounded-[var(--nbos-radius-sm)] border px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                className={`nbos-focusable rounded-[var(--nbos-radius-sm)] px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                   tab === code
-                    ? "border-[var(--nbos-accent)] bg-[var(--nbos-accent)] text-[var(--nbos-accent-contrast)]"
-                    : "border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] text-[var(--nbos-ink-secondary)]"
+                    ? "bg-[var(--nbos-surface-1)] text-[var(--nbos-ink-primary)] shadow-[0_1px_2px_rgba(17,19,24,0.06)]"
+                    : "text-[var(--nbos-ink-secondary)] hover:text-[var(--nbos-ink-primary)]"
                 }`}
               >
                 {label}
@@ -459,7 +447,7 @@ export default function FinancePage() {
               {orgId && (
                 <a
                   href={`${API_BASE_URL}/api/v1/organizations/${orgId}/finance/export/transactions.csv`}
-                  className="inline-flex h-8 items-center gap-1.5 rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] px-3 text-xs font-medium hover:bg-[var(--nbos-surface-2)]"
+                  className="inline-flex h-8 items-center gap-1.5 rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] px-3 text-xs font-semibold hover:bg-[var(--nbos-surface-2)]"
                 >
                   <Download className="h-3.5 w-3.5" />
                   Export CSV
@@ -521,7 +509,14 @@ export default function FinancePage() {
               </Select>
             </FormField>
             <FormField label="Amount" htmlFor="tx-amt" required>
-              <Input id="tx-amt" name="amount" type="number" step="0.01" min="0.01" required />
+              <Input
+                id="tx-amt"
+                name="amount"
+                type="number"
+                step="0.01"
+                min="0.01"
+                required
+              />
             </FormField>
             <FormField label="Date" htmlFor="tx-date" required>
               <Input
@@ -560,7 +555,7 @@ export default function FinancePage() {
               </Select>
             </FormField>
           )}
-          <div className="flex justify-end gap-2">
+          <div className="flex justify-end gap-2 pt-2">
             <Button variant="secondary" onClick={() => setModal(null)}>
               Cancel
             </Button>
@@ -574,6 +569,7 @@ export default function FinancePage() {
       {/* Create Invoice Modal */}
       <Dialog
         open={modal === "invoice"}
+        size="lg"
         title="Create Customer Invoice"
         description="Line totals, tax, and invoice balances are computed strictly on the server."
         onClose={() => setModal(null)}
@@ -718,7 +714,7 @@ export default function FinancePage() {
             ))}
           </div>
 
-          <div className="flex justify-end gap-2">
+          <div className="flex justify-end gap-2 pt-2">
             <Button variant="secondary" onClick={() => setModal(null)}>
               Cancel
             </Button>

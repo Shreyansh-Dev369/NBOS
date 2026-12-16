@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
-import { Plus } from "lucide-react";
+import { Plus, Search } from "lucide-react";
 import { AppShell } from "@/components/shell/app-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { DataTable, type TableColumn } from "@/components/ui/data-table";
 import { Dialog } from "@/components/ui/dialog";
 import { FormField, Input, Select } from "@/components/ui/form-field";
+import { MetricStrip } from "@/components/ui/metric-card";
 import { ErrorState, LoadingState } from "@/components/ui/state-view";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
@@ -189,7 +190,7 @@ export default function CrmPage() {
         <div>
           <Link
             href={`/app/crm/leads/${l.id}`}
-            className="font-medium hover:text-[var(--nbos-accent)] hover:underline"
+            className="font-semibold hover:text-[var(--nbos-accent)] hover:underline"
           >
             {l.full_name}
           </Link>
@@ -241,7 +242,7 @@ export default function CrmPage() {
         <div>
           <Link
             href={`/app/crm/deals/${d.id}`}
-            className="font-medium hover:text-[var(--nbos-accent)] hover:underline"
+            className="font-semibold hover:text-[var(--nbos-accent)] hover:underline"
           >
             {d.title}
           </Link>
@@ -278,7 +279,7 @@ export default function CrmPage() {
       header: "Value",
       align: "right",
       render: (d) => (
-        <span className="nbos-mono font-medium">
+        <span className="nbos-mono font-semibold">
           {d.currency} {d.value_amount}
         </span>
       ),
@@ -291,10 +292,12 @@ export default function CrmPage() {
       header: "Contact",
       render: (c) => (
         <div>
-          <p className="font-medium">
+          <p className="font-semibold">
             {c.first_name} {c.last_name}
           </p>
-          <p className="text-xs text-[var(--nbos-ink-muted)]">{c.job_title || c.email}</p>
+          <p className="text-xs text-[var(--nbos-ink-muted)]">
+            {c.job_title || c.email || "—"}
+          </p>
         </div>
       ),
     },
@@ -320,7 +323,7 @@ export default function CrmPage() {
     {
       key: "name",
       header: "Company",
-      render: (c) => <span className="font-medium">{c.name}</span>,
+      render: (c) => <span className="font-semibold">{c.name}</span>,
     },
     {
       key: "industry",
@@ -366,24 +369,36 @@ export default function CrmPage() {
           <ErrorState title="CRM error" message={activeError} onRetry={reload} />
         )}
 
-        <section className="grid divide-y divide-[var(--nbos-border-subtle)] border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] sm:grid-cols-4 sm:divide-x sm:divide-y-0">
-          {[
-            { label: "Total Leads", val: String(data.analytics.total_leads) },
-            { label: "Converted Leads", val: String(data.analytics.converted_leads) },
-            { label: "Open Pipeline", val: data.analytics.open_pipeline_value },
-            { label: "Closed Won Value", val: data.analytics.won_deals_value },
-          ].map((s) => (
-            <div key={s.label} className="p-3.5">
-              <p className="text-[11px] uppercase tracking-[0.05em] text-[var(--nbos-ink-muted)]">
-                {s.label}
-              </p>
-              <p className="nbos-num mt-1 text-lg font-semibold">{s.val}</p>
-            </div>
-          ))}
-        </section>
+        <MetricStrip
+          items={[
+            {
+              label: "Total Leads",
+              value: data.analytics.total_leads,
+              hint: `${data.analytics.qualified_leads} qualified`,
+            },
+            {
+              label: "Converted Leads",
+              value: data.analytics.converted_leads,
+              tone: "success",
+            },
+            {
+              label: "Open Pipeline",
+              value: data.analytics.open_pipeline_value,
+              tone: "accent",
+              hint: `${data.analytics.open_deals_count} active deals`,
+            },
+            {
+              label: "Closed Won Value",
+              value: data.analytics.won_deals_value,
+              tone: "success",
+              hint: `${data.analytics.won_deals_count} deals won`,
+            },
+          ]}
+        />
 
-        <div className="flex flex-col justify-between gap-3 border-b border-[var(--nbos-border-subtle)] pb-4 sm:flex-row sm:items-center">
-          <div className="flex flex-wrap gap-1.5">
+        {/* Workspace Controls */}
+        <div className="flex flex-col justify-between gap-3 rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-3 lg:flex-row lg:items-center">
+          <div className="inline-flex flex-wrap gap-1 rounded-[var(--nbos-radius-sm)] bg-[var(--nbos-surface-2)] p-1">
             {(
               [
                 ["pipeline", "Pipeline Kanban"],
@@ -397,10 +412,10 @@ export default function CrmPage() {
                 key={code}
                 type="button"
                 onClick={() => setTab(code)}
-                className={`nbos-focusable rounded-[var(--nbos-radius-sm)] border px-3 py-1.5 text-xs font-medium cursor-pointer ${
+                className={`nbos-focusable rounded-[var(--nbos-radius-sm)] px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
                   tab === code
-                    ? "border-[var(--nbos-accent)] bg-[var(--nbos-accent)] text-[var(--nbos-accent-contrast)]"
-                    : "border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] text-[var(--nbos-ink-secondary)]"
+                    ? "bg-[var(--nbos-surface-1)] text-[var(--nbos-ink-primary)] shadow-[0_1px_2px_rgba(17,19,24,0.06)]"
+                    : "text-[var(--nbos-ink-secondary)] hover:text-[var(--nbos-ink-primary)]"
                 }`}
               >
                 {label}
@@ -408,7 +423,7 @@ export default function CrmPage() {
             ))}
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="flex flex-wrap items-center gap-2">
             {canWrite && (
               <>
                 <Button size="sm" variant="ghost" onClick={() => setModal("contact")}>
@@ -419,12 +434,18 @@ export default function CrmPage() {
                 </Button>
               </>
             )}
-            <Input
-              placeholder="Search CRM..."
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              className="h-8 w-44 text-xs"
-            />
+            <div className="relative">
+              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--nbos-ink-muted)]" />
+              <Input
+                placeholder="Search CRM..."
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter") reload();
+                }}
+                className="h-8 w-44 pl-8 text-xs"
+              />
+            </div>
             <Button variant="secondary" size="sm" onClick={reload}>
               Filter
             </Button>
@@ -434,7 +455,7 @@ export default function CrmPage() {
         {loading ? (
           <LoadingState />
         ) : tab === "pipeline" ? (
-          <div className="grid gap-3 md:grid-cols-3 lg:grid-cols-6">
+          <div className="grid gap-3 md:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
             {stages.map((stage) => {
               const stageDeals = data.deals.filter((d) => d.stage_id === stage.id);
               const stageStat = data.analytics.stages.find(
@@ -443,39 +464,46 @@ export default function CrmPage() {
               return (
                 <div
                   key={stage.id}
-                  className="flex flex-col border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-2)]"
+                  className="flex flex-col rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-2)]/70"
                 >
-                  <div className="border-b border-[var(--nbos-border-strong)] p-3">
+                  <div className="border-b border-[var(--nbos-border-subtle)] p-3.5">
                     <div className="flex items-center justify-between gap-1">
-                      <span className="text-xs font-semibold">{stage.name}</span>
-                      <span className="nbos-mono text-[11px] text-[var(--nbos-ink-muted)]">
+                      <span className="text-xs font-bold text-[var(--nbos-ink-primary)]">
+                        {stage.name}
+                      </span>
+                      <span className="nbos-mono rounded bg-[var(--nbos-surface-1)] px-1.5 py-0.5 text-[10px] font-semibold text-[var(--nbos-ink-muted)]">
                         {stageDeals.length}
                       </span>
                     </div>
-                    <p className="nbos-mono mt-0.5 text-[11px] text-[var(--nbos-ink-muted)]">
+                    <p className="nbos-mono mt-1 text-[11px] font-medium text-[var(--nbos-ink-muted)]">
                       {stageStat?.total_value ?? "0.00"}
                     </p>
                   </div>
-                  <div className="space-y-2 p-2.5">
+                  <div className="space-y-2.5 p-2.5">
                     {stageDeals.length === 0 ? (
-                      <p className="py-5 text-center text-xs text-[var(--nbos-ink-muted)]">
-                        Empty
+                      <p className="py-6 text-center text-xs text-[var(--nbos-ink-muted)]">
+                        No deals
                       </p>
                     ) : (
                       stageDeals.map((d) => (
                         <div
                           key={d.id}
-                          className="space-y-2 border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-3"
+                          className="space-y-2 rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-3 shadow-[var(--nbos-shadow-card)]"
                         >
                           <Link
                             href={`/app/crm/deals/${d.id}`}
-                            className="block text-xs font-medium hover:text-[var(--nbos-accent)] hover:underline"
+                            className="block text-xs font-semibold text-[var(--nbos-ink-primary)] hover:text-[var(--nbos-accent)] hover:underline"
                           >
                             {d.title}
                           </Link>
-                          <p className="nbos-mono text-xs font-semibold">
+                          <p className="nbos-mono text-xs font-bold text-[var(--nbos-ink-primary)]">
                             {d.currency} {d.value_amount}
                           </p>
+                          {d.company_name && (
+                            <p className="truncate text-[11px] text-[var(--nbos-ink-muted)]">
+                              {d.company_name}
+                            </p>
+                          )}
                           {canWrite && (
                             <Select
                               aria-label={`Move deal ${d.title}`}
@@ -556,7 +584,14 @@ export default function CrmPage() {
               </FormField>
               <div className="grid gap-3 sm:grid-cols-2">
                 <FormField label="Value" htmlFor="d-val" required>
-                  <Input id="d-val" name="value_amount" type="number" step="0.01" defaultValue="0.00" required />
+                  <Input
+                    id="d-val"
+                    name="value_amount"
+                    type="number"
+                    step="0.01"
+                    defaultValue="0.00"
+                    required
+                  />
                 </FormField>
                 <FormField label="Stage" htmlFor="d-stage">
                   <Select id="d-stage" name="stage_id">
@@ -641,7 +676,7 @@ export default function CrmPage() {
             </>
           )}
 
-          <div className="flex justify-end gap-2">
+          <div className="flex justify-end gap-2 pt-2">
             <Button variant="secondary" onClick={() => setModal(null)}>
               Cancel
             </Button>
