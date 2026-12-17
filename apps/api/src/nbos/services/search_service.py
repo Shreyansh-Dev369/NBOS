@@ -13,18 +13,18 @@ from nbos.db.models import (
     CRMLead,
     ERPCustomer,
     ERPProduct,
+    ERPPurchaseRecord,
+    ERPSaleRecord,
     ERPVendor,
     FinanceInvoice,
+    FinancePayment,
     FinanceTransaction,
     Task,
 )
 from nbos.db.repository import TenantContext
 from nbos.schemas.search import GlobalSearchResponse, SearchResultGroup, SearchResultItem
+from nbos.services._helpers import escape_like
 from nbos.services.project_service import list_projects
-
-
-def _escape_like(term: str) -> str:
-    return term.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
 async def global_workspace_search(
@@ -38,7 +38,7 @@ async def global_workspace_search(
     if not cleaned:
         return GlobalSearchResponse(query="", total=0, groups=[])
 
-    pattern = f"%{_escape_like(cleaned)}%"
+    pattern = f"%{escape_like(cleaned)}%"
     groups: list[SearchResultGroup] = []
 
     # 1. Tasks
@@ -198,7 +198,7 @@ async def global_workspace_search(
                     title=full,
                     subtitle=contact.email or fallback_sub,
                     badge="Contact",
-                    href="/app/crm",
+                    href=f"/app/crm/contacts/{contact.id}",
                 )
             )
 
@@ -225,7 +225,7 @@ async def global_workspace_search(
                     title=company.name,
                     subtitle=company.industry or company.website or "CRM Company",
                     badge="Company",
-                    href="/app/crm",
+                    href=f"/app/crm/companies/{company.id}",
                 )
             )
 
@@ -268,7 +268,7 @@ async def global_workspace_search(
                     title=cust.name,
                     subtitle=f"{cust.customer_code} · {cust_meta}",
                     badge="Customer",
-                    href="/app/erp",
+                    href=f"/app/erp/customers/{cust.id}",
                 )
             )
 
@@ -296,7 +296,7 @@ async def global_workspace_search(
                     title=prod.name,
                     subtitle=f"{prod.sku} · {prod.currency} {prod.unit_price}",
                     badge=prod.item_type,
-                    href="/app/erp",
+                    href=f"/app/erp/products/{prod.id}",
                 )
             )
 
@@ -323,6 +323,58 @@ async def global_workspace_search(
                     title=vendor.name,
                     subtitle=f"{vendor.vendor_code} · {vendor.category}",
                     badge="Vendor",
+                    href="/app/erp",
+                )
+            )
+
+        sale_rows = (
+            await session.execute(
+                select(ERPSaleRecord)
+                .where(
+                    ERPSaleRecord.organization_id == tenant.organization_id,
+                    ERPSaleRecord.reference_number.ilike(pattern, escape="\\"),
+                )
+                .options(selectinload(ERPSaleRecord.customer))
+                .order_by(ERPSaleRecord.sale_date.desc())
+                .limit(limit_per_group)
+            )
+        ).scalars().all()
+        for sale in sale_rows:
+            cust_name = sale.customer.name if sale.customer else "Customer"
+            erp_items.append(
+                SearchResultItem(
+                    id=str(sale.id),
+                    entity_type="sale",
+                    module_code="erp_core",
+                    title=sale.reference_number,
+                    subtitle=f"{cust_name} · {sale.total_amount}",
+                    badge=f"Sale · {sale.status}",
+                    href=f"/app/erp/sales/{sale.id}",
+                )
+            )
+
+        purchase_rows = (
+            await session.execute(
+                select(ERPPurchaseRecord)
+                .where(
+                    ERPPurchaseRecord.organization_id == tenant.organization_id,
+                    ERPPurchaseRecord.reference_number.ilike(pattern, escape="\\"),
+                )
+                .options(selectinload(ERPPurchaseRecord.vendor))
+                .order_by(ERPPurchaseRecord.purchase_date.desc())
+                .limit(limit_per_group)
+            )
+        ).scalars().all()
+        for pur in purchase_rows:
+            vnd_name = pur.vendor.name if pur.vendor else "Vendor"
+            erp_items.append(
+                SearchResultItem(
+                    id=str(pur.id),
+                    entity_type="purchase",
+                    module_code="erp_core",
+                    title=pur.reference_number,
+                    subtitle=f"{vnd_name} · {pur.total_amount}",
+                    badge=f"Purchase · {pur.status}",
                     href="/app/erp",
                 )
             )
@@ -392,6 +444,36 @@ async def global_workspace_search(
                     subtitle=f"{tx.transaction_date.isoformat()} · {tx.currency} {tx.amount}",
                     badge=tx.kind,
                     href="/app/finance",
+                )
+            )
+
+        pay_rows = (
+            await session.execute(
+                select(FinancePayment, FinanceInvoice)
+                .join(FinanceInvoice, FinanceInvoice.id == FinancePayment.invoice_id)
+                .where(
+                    FinancePayment.organization_id == tenant.organization_id,
+                    or_(
+                        FinancePayment.reference.ilike(pattern, escape="\\"),
+                        FinancePayment.notes.ilike(pattern, escape="\\"),
+                        FinanceInvoice.invoice_number.ilike(pattern, escape="\\"),
+                    ),
+                )
+                .order_by(FinancePayment.payment_date.desc())
+                .limit(limit_per_group)
+            )
+        ).all()
+        for pay, pay_inv in pay_rows:
+            pay_label = pay.reference or f"Payment on {pay_inv.invoice_number}"
+            fin_items.append(
+                SearchResultItem(
+                    id=str(pay.id),
+                    entity_type="payment",
+                    module_code="finance",
+                    title=pay_label,
+                    subtitle=f"{pay_inv.invoice_number} · {pay_inv.currency} {pay.amount}",
+                    badge=pay.method.replace("_", " "),
+                    href=f"/app/finance/invoices/{pay_inv.id}",
                 )
             )
 

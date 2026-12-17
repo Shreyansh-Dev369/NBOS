@@ -481,8 +481,10 @@ export interface ERPProductRead {
   name: string;
   item_type: string;
   category: string;
+  unit?: string;
   description: string;
   unit_price: string;
+  cost_price?: string | null;
   currency: string;
   track_inventory: boolean;
   stock_quantity: string;
@@ -500,6 +502,70 @@ export interface ERPInventoryMovementRead {
   reference_id: string;
   notes: string;
   created_at: string;
+}
+
+export interface ERPProductDetailRead extends ERPProductRead {
+  movements: ERPInventoryMovementRead[];
+  recent_sales: ERPSaleRead[];
+}
+
+export interface ERPVendorDetailRead extends ERPVendorRead {
+  purchases: ERPPurchaseRead[];
+}
+
+export interface ERPCustomerLinkedInvoiceRead {
+  id: string;
+  invoice_number: string;
+  issue_date: string;
+  due_date: string;
+  currency: string;
+  status: string;
+  total_amount: string;
+  amount_paid: string;
+  balance_due: string;
+}
+
+export interface ERPCustomerLinkedPaymentRead {
+  id: string;
+  invoice_id: string;
+  invoice_number: string;
+  amount: string;
+  currency: string;
+  payment_date: string;
+  method: string;
+  reference: string;
+}
+
+export interface ERPCustomerLinkedContactRead {
+  id: string;
+  full_name: string;
+  email: string;
+  phone: string;
+  job_title: string;
+  company_id: string | null;
+  company_name: string | null;
+}
+
+export interface ERPCustomerLinkedDealRead {
+  id: string;
+  title: string;
+  stage_name: string;
+  status: string;
+  value_amount: string;
+  currency: string;
+}
+
+export interface ERPCustomerDetailRead extends ERPCustomerRead {
+  sales: ERPSaleRead[];
+  total_sales_amount: string;
+  invoices: ERPCustomerLinkedInvoiceRead[];
+  payments: ERPCustomerLinkedPaymentRead[];
+  total_invoiced: string | null;
+  total_paid: string | null;
+  outstanding_balance: string | null;
+  crm_contacts: ERPCustomerLinkedContactRead[];
+  crm_deals: ERPCustomerLinkedDealRead[];
+  crm_interactions: CRMInteractionRead[];
 }
 
 export interface ERPCustomerRead {
@@ -579,6 +645,10 @@ export interface ERPOverviewSummary {
   sales_total: string;
   purchases_count: number;
   purchases_total: string;
+  active_products_count?: number;
+  active_customers_count?: number;
+  unbilled_sales_count?: number;
+  draft_sales_count?: number;
 }
 
 export interface CRMPipelineStageRead {
@@ -605,7 +675,9 @@ export interface CRMCompanyRead {
   name: string;
   industry: string;
   website: string;
+  email?: string;
   phone: string;
+  erp_customer_id?: string | null;
   owner_user_id: string | null;
   owner_name: string | null;
   notes: string;
@@ -636,11 +708,15 @@ export interface CRMLeadRead {
   email: string;
   phone: string;
   company_name: string;
+  job_title?: string;
   source: string;
   status: string;
   owner_user_id: string | null;
   owner_name: string | null;
   notes: string;
+  next_follow_up_at?: string | null;
+  last_activity_at?: string | null;
+  is_archived?: boolean;
   converted_at: string | null;
   converted_contact_id: string | null;
   converted_company_id: string | null;
@@ -661,16 +737,28 @@ export interface CRMDealRead {
   company_name: string | null;
   contact_id: string | null;
   contact_name: string | null;
+  erp_customer_id?: string | null;
   owner_user_id: string | null;
   owner_name: string | null;
   value_amount: string;
   currency: string;
+  probability?: number;
   expected_close_date: string | null;
   status: string;
+  lost_reason?: string;
   closed_at: string | null;
   notes: string;
   created_at: string;
   updated_at: string;
+}
+
+export interface CRMLeadConversionResponse {
+  lead: CRMLeadRead;
+  contact: CRMContactRead;
+  company: CRMCompanyRead | null;
+  erp_customer_id: string;
+  deal?: CRMDealRead | null;
+  already_converted: boolean;
 }
 
 export interface CRMInteractionRead {
@@ -695,20 +783,44 @@ export interface CRMDealDetailRead extends CRMDealRead {
   tasks: TaskRead[];
 }
 
+export interface CRMContactDetailRead extends CRMContactRead {
+  deals: CRMDealRead[];
+  interactions: CRMInteractionRead[];
+  tasks: TaskRead[];
+}
+
+export interface CRMCompanyDetailRead extends CRMCompanyRead {
+  contacts: CRMContactRead[];
+  deals: CRMDealRead[];
+  interactions: CRMInteractionRead[];
+  tasks: TaskRead[];
+}
+
 export interface CRMAnalyticsSummary {
   total_leads: number;
+  new_leads?: number;
   qualified_leads: number;
   converted_leads: number;
+  conversion_rate_percent?: string;
   open_deals_count: number;
   open_pipeline_value: string;
   won_deals_count: number;
+  lost_deals_count?: number;
   won_deals_value: string;
+  upcoming_followups_count?: number;
+  overdue_followups_count?: number;
   stages: {
     stage_id: string;
     stage_name: string;
     deal_count: number;
     total_value: string;
   }[];
+}
+
+export interface CRMActivityFeedRead {
+  recent_interactions: CRMInteractionRead[];
+  upcoming_followups: TaskRead[];
+  overdue_followups: TaskRead[];
 }
 
 export interface FinanceCategoryRead {
@@ -760,6 +872,13 @@ export interface FinancePaymentRead {
   created_at: string;
 }
 
+export interface FinancePaymentHistoryRead extends FinancePaymentRead {
+  invoice_number: string;
+  customer_id: string;
+  customer_name: string;
+  currency: string;
+}
+
 export interface FinanceInvoiceRead {
   id: string;
   organization_id: string;
@@ -771,6 +890,7 @@ export interface FinanceInvoiceRead {
   due_date: string;
   currency: string;
   status: string;
+  payment_terms?: string;
   is_overdue: boolean;
   subtotal_amount: string;
   discount_amount: string;
@@ -779,6 +899,9 @@ export interface FinanceInvoiceRead {
   amount_paid: string;
   balance_due: string;
   notes: string;
+  sent_at?: string | null;
+  void_reason?: string;
+  voided_at?: string | null;
   created_at: string;
 }
 
@@ -796,11 +919,45 @@ export interface FinanceSummaryRead {
   outstanding_balance: string;
   paid_invoices_count: number;
   overdue_invoices_count: number;
+  draft_invoices_count?: number;
+  issued_invoices_count?: number;
+  partially_paid_invoices_count?: number;
+  void_invoices_count?: number;
   monthly_trends: {
     month: string;
     income: string;
     expense: string;
   }[];
+}
+
+export interface FinanceAgingBucketRead {
+  bucket: string;
+  invoices_count: number;
+  total_balance: string;
+}
+
+export interface FinanceReceivablesCustomerSummary {
+  customer_id: string;
+  customer_name: string;
+  customer_code: string;
+  open_invoices_count: number;
+  overdue_invoices_count: number;
+  total_invoiced: string;
+  amount_paid: string;
+  outstanding_balance: string;
+}
+
+export interface FinanceReceivablesReportRead {
+  as_of_date: string;
+  total_invoiced: string;
+  cash_received: string;
+  outstanding_receivables: string;
+  overdue_receivables: string;
+  overdue_invoices_count: number;
+  status_counts: Record<string, number>;
+  aging_buckets: FinanceAgingBucketRead[];
+  overdue_invoices: FinanceInvoiceRead[];
+  customer_balances: FinanceReceivablesCustomerSummary[];
 }
 
 export interface ProjectMemberRead {

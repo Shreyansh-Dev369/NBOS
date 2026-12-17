@@ -9,6 +9,8 @@ from typing import Literal
 
 from pydantic import BaseModel, Field
 
+from nbos.schemas.crm import CRMInteractionRead
+
 
 class ERPDepartmentCreate(BaseModel):
     code: str = Field(min_length=2, max_length=32, pattern=r"^[A-Z0-9_-]+$")
@@ -31,8 +33,12 @@ class ERPProductCreate(BaseModel):
     name: str = Field(min_length=2, max_length=180)
     item_type: Literal["product", "service"] = "product"
     category: str = Field(default="General", min_length=1, max_length=80)
+    unit: str = Field(default="unit", min_length=1, max_length=32)
     description: str = Field(default="", max_length=2000)
     unit_price: Decimal = Field(ge=Decimal("0.00"), max_digits=14, decimal_places=2)
+    cost_price: Decimal | None = Field(
+        default=None, ge=Decimal("0.00"), max_digits=14, decimal_places=2
+    )
     currency: str = Field(default="USD", pattern=r"^[A-Z]{3}$")
     track_inventory: bool = False
     stock_quantity: Decimal = Field(
@@ -43,8 +49,12 @@ class ERPProductCreate(BaseModel):
 class ERPProductUpdate(BaseModel):
     name: str | None = Field(default=None, min_length=2, max_length=180)
     category: str | None = Field(default=None, min_length=1, max_length=80)
+    unit: str | None = Field(default=None, min_length=1, max_length=32)
     description: str | None = Field(default=None, max_length=2000)
     unit_price: Decimal | None = Field(
+        default=None, ge=Decimal("0.00"), max_digits=14, decimal_places=2
+    )
+    cost_price: Decimal | None = Field(
         default=None, ge=Decimal("0.00"), max_digits=14, decimal_places=2
     )
     is_active: bool | None = None
@@ -73,8 +83,10 @@ class ERPProductRead(BaseModel):
     name: str
     item_type: str
     category: str
+    unit: str = "unit"
     description: str
     unit_price: Decimal
+    cost_price: Decimal | None = None
     currency: str
     track_inventory: bool
     stock_quantity: Decimal
@@ -168,6 +180,11 @@ class ERPSaleCreate(BaseModel):
     notes: str = Field(default="", max_length=2000)
 
 
+class ERPSaleUpdate(BaseModel):
+    status: Literal["draft", "confirmed", "fulfilled", "cancelled"] | None = None
+    notes: str | None = Field(default=None, max_length=2000)
+
+
 class ERPSaleRead(BaseModel):
     id: uuid.UUID
     organization_id: uuid.UUID
@@ -199,6 +216,11 @@ class ERPPurchaseCreate(BaseModel):
     notes: str = Field(default="", max_length=2000)
 
 
+class ERPPurchaseUpdate(BaseModel):
+    status: Literal["draft", "received", "cancelled"] | None = None
+    notes: str | None = Field(default=None, max_length=2000)
+
+
 class ERPPurchaseRead(BaseModel):
     id: uuid.UUID
     organization_id: uuid.UUID
@@ -218,6 +240,70 @@ class ERPPurchaseRead(BaseModel):
     created_at: datetime
 
 
+class ERPProductDetailRead(ERPProductRead):
+    movements: list[ERPInventoryMovementRead]
+    recent_sales: list[ERPSaleRead]
+
+
+class ERPVendorDetailRead(ERPVendorRead):
+    purchases: list[ERPPurchaseRead]
+
+
+class ERPCustomerLinkedInvoiceRead(BaseModel):
+    id: uuid.UUID
+    invoice_number: str
+    issue_date: date
+    due_date: date
+    currency: str
+    status: str
+    total_amount: Decimal
+    amount_paid: Decimal
+    balance_due: Decimal
+
+
+class ERPCustomerLinkedPaymentRead(BaseModel):
+    id: uuid.UUID
+    invoice_id: uuid.UUID
+    invoice_number: str
+    amount: Decimal
+    currency: str
+    payment_date: date
+    method: str
+    reference: str
+
+
+class ERPCustomerLinkedContactRead(BaseModel):
+    id: uuid.UUID
+    full_name: str
+    email: str
+    phone: str
+    job_title: str
+    company_id: uuid.UUID | None
+    company_name: str | None
+
+
+class ERPCustomerLinkedDealRead(BaseModel):
+    id: uuid.UUID
+    title: str
+    stage_name: str
+    status: str
+    value_amount: Decimal
+    currency: str
+
+
+class ERPCustomerDetailRead(ERPCustomerRead):
+    sales: list[ERPSaleRead]
+    total_sales_amount: Decimal
+    invoices: list[ERPCustomerLinkedInvoiceRead] = Field(default_factory=list)
+    payments: list[ERPCustomerLinkedPaymentRead] = Field(default_factory=list)
+    total_invoiced: Decimal | None = None
+    total_paid: Decimal | None = None
+    outstanding_balance: Decimal | None = None
+    crm_contacts: list[ERPCustomerLinkedContactRead] = Field(default_factory=list)
+    crm_deals: list[ERPCustomerLinkedDealRead] = Field(default_factory=list)
+    crm_interactions: list[CRMInteractionRead] = Field(default_factory=list)
+
+
 class ERPOverviewSummary(BaseModel):
     products_count: int
     customers_count: int
@@ -226,3 +312,7 @@ class ERPOverviewSummary(BaseModel):
     sales_total: Decimal
     purchases_count: int
     purchases_total: Decimal
+    active_products_count: int = 0
+    active_customers_count: int = 0
+    unbilled_sales_count: int = 0
+    draft_sales_count: int = 0

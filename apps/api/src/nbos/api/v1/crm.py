@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Body, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nbos.api.dependencies import get_client_ip, require_module, require_permission
@@ -12,11 +13,16 @@ from nbos.db.repository import TenantContext
 from nbos.db.session import get_db_session
 from nbos.schemas.common import PaginatedResponse
 from nbos.schemas.crm import (
+    CRMActivityFeedRead,
     CRMAnalyticsSummary,
     CRMCompanyCreate,
+    CRMCompanyDetailRead,
     CRMCompanyRead,
+    CRMCompanyUpdate,
     CRMContactCreate,
+    CRMContactDetailRead,
     CRMContactRead,
+    CRMContactUpdate,
     CRMDealCreate,
     CRMDealDetailRead,
     CRMDealRead,
@@ -26,6 +32,7 @@ from nbos.schemas.crm import (
     CRMInteractionCreate,
     CRMInteractionRead,
     CRMLeadConversionResponse,
+    CRMLeadConvertRequest,
     CRMLeadCreate,
     CRMLeadDetailRead,
     CRMLeadRead,
@@ -42,14 +49,23 @@ from nbos.services.crm_service import (
     create_crm_followup_task,
     create_deal,
     create_lead,
+    delete_company,
+    delete_contact,
+    delete_deal,
+    delete_lead,
+    get_company_detail,
+    get_contact_detail,
     get_crm_analytics,
     get_deal_detail,
     get_default_pipeline,
     get_lead_detail,
     list_companies,
     list_contacts,
+    list_crm_activities,
     list_deals,
     list_leads,
+    update_company,
+    update_contact,
     update_deal,
     update_lead,
 )
@@ -71,14 +87,28 @@ async def get_pipeline_endpoint(
 
 @router.get("/analytics", response_model=CRMAnalyticsSummary)
 async def crm_analytics_endpoint(
+    date_from: date | None = Query(default=None),
+    date_to: date | None = Query(default=None),
     tenant: TenantContext = Depends(require_permission("crm.read")),
     session: AsyncSession = Depends(get_db_session),
 ) -> CRMAnalyticsSummary:
-    return await get_crm_analytics(session, tenant=tenant)
+    return await get_crm_analytics(
+        session, tenant=tenant, date_from=date_from, date_to=date_to
+    )
+
+
+@router.get("/activities", response_model=CRMActivityFeedRead)
+async def crm_activities_endpoint(
+    limit: int = Query(default=30, ge=1, le=100),
+    tenant: TenantContext = Depends(require_permission("crm.read")),
+    session: AsyncSession = Depends(get_db_session),
+) -> CRMActivityFeedRead:
+    return await list_crm_activities(session, tenant=tenant, limit=limit)
 
 
 @router.get("/companies", response_model=PaginatedResponse[CRMCompanyRead])
 async def list_companies_endpoint(
+    owner_user_id: uuid.UUID | None = Query(default=None),
     search: str | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
@@ -86,7 +116,12 @@ async def list_companies_endpoint(
     session: AsyncSession = Depends(get_db_session),
 ) -> PaginatedResponse[CRMCompanyRead]:
     rows, total = await list_companies(
-        session, tenant=tenant, search=search, limit=limit, offset=offset
+        session,
+        tenant=tenant,
+        owner_user_id=owner_user_id,
+        search=search,
+        limit=limit,
+        offset=offset,
     )
     return PaginatedResponse(items=rows, total=total, limit=limit, offset=offset)
 
@@ -103,8 +138,52 @@ async def create_company_endpoint(
     )
 
 
+@router.get("/companies/{company_id}", response_model=CRMCompanyDetailRead)
+async def get_company_endpoint(
+    company_id: uuid.UUID,
+    tenant: TenantContext = Depends(require_permission("crm.read")),
+    session: AsyncSession = Depends(get_db_session),
+) -> CRMCompanyDetailRead:
+    return await get_company_detail(session, tenant=tenant, company_id=company_id)
+
+
+@router.patch("/companies/{company_id}", response_model=CRMCompanyRead)
+async def update_company_endpoint(
+    company_id: uuid.UUID,
+    payload: CRMCompanyUpdate,
+    request: Request,
+    tenant: TenantContext = Depends(require_permission("crm.write")),
+    session: AsyncSession = Depends(get_db_session),
+) -> CRMCompanyRead:
+    return await update_company(
+        session,
+        tenant=tenant,
+        company_id=company_id,
+        payload=payload,
+        ip_address=get_client_ip(request),
+    )
+
+
+@router.delete("/companies/{company_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_company_endpoint(
+    company_id: uuid.UUID,
+    request: Request,
+    tenant: TenantContext = Depends(require_permission("crm.delete")),
+    session: AsyncSession = Depends(get_db_session),
+) -> Response:
+    await delete_company(
+        session,
+        tenant=tenant,
+        company_id=company_id,
+        ip_address=get_client_ip(request),
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.get("/contacts", response_model=PaginatedResponse[CRMContactRead])
 async def list_contacts_endpoint(
+    company_id: uuid.UUID | None = Query(default=None),
+    owner_user_id: uuid.UUID | None = Query(default=None),
     search: str | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
@@ -112,7 +191,13 @@ async def list_contacts_endpoint(
     session: AsyncSession = Depends(get_db_session),
 ) -> PaginatedResponse[CRMContactRead]:
     rows, total = await list_contacts(
-        session, tenant=tenant, search=search, limit=limit, offset=offset
+        session,
+        tenant=tenant,
+        company_id=company_id,
+        owner_user_id=owner_user_id,
+        search=search,
+        limit=limit,
+        offset=offset,
     )
     return PaginatedResponse(items=rows, total=total, limit=limit, offset=offset)
 
@@ -129,10 +214,56 @@ async def create_contact_endpoint(
     )
 
 
+@router.get("/contacts/{contact_id}", response_model=CRMContactDetailRead)
+async def get_contact_endpoint(
+    contact_id: uuid.UUID,
+    tenant: TenantContext = Depends(require_permission("crm.read")),
+    session: AsyncSession = Depends(get_db_session),
+) -> CRMContactDetailRead:
+    return await get_contact_detail(session, tenant=tenant, contact_id=contact_id)
+
+
+@router.patch("/contacts/{contact_id}", response_model=CRMContactRead)
+async def update_contact_endpoint(
+    contact_id: uuid.UUID,
+    payload: CRMContactUpdate,
+    request: Request,
+    tenant: TenantContext = Depends(require_permission("crm.write")),
+    session: AsyncSession = Depends(get_db_session),
+) -> CRMContactRead:
+    return await update_contact(
+        session,
+        tenant=tenant,
+        contact_id=contact_id,
+        payload=payload,
+        ip_address=get_client_ip(request),
+    )
+
+
+@router.delete("/contacts/{contact_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_contact_endpoint(
+    contact_id: uuid.UUID,
+    request: Request,
+    tenant: TenantContext = Depends(require_permission("crm.delete")),
+    session: AsyncSession = Depends(get_db_session),
+) -> Response:
+    await delete_contact(
+        session,
+        tenant=tenant,
+        contact_id=contact_id,
+        ip_address=get_client_ip(request),
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.get("/leads", response_model=PaginatedResponse[CRMLeadRead])
 async def list_leads_endpoint(
     status_filter: str | None = Query(default=None, alias="status"),
     source: str | None = Query(default=None),
+    owner_user_id: uuid.UUID | None = Query(default=None),
+    date_from: date | None = Query(default=None),
+    date_to: date | None = Query(default=None),
+    include_archived: bool = Query(default=False),
     search: str | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
@@ -144,6 +275,10 @@ async def list_leads_endpoint(
         tenant=tenant,
         status=status_filter,
         source=source,
+        owner_user_id=owner_user_id,
+        date_from=date_from,
+        date_to=date_to,
+        include_archived=include_archived,
         search=search,
         limit=limit,
         offset=offset,
@@ -189,6 +324,22 @@ async def update_lead_endpoint(
     )
 
 
+@router.delete("/leads/{lead_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_lead_endpoint(
+    lead_id: uuid.UUID,
+    request: Request,
+    tenant: TenantContext = Depends(require_permission("crm.delete")),
+    session: AsyncSession = Depends(get_db_session),
+) -> Response:
+    await delete_lead(
+        session,
+        tenant=tenant,
+        lead_id=lead_id,
+        ip_address=get_client_ip(request),
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
 @router.post(
     "/leads/{lead_id}/convert",
     response_model=CRMLeadConversionResponse,
@@ -197,6 +348,7 @@ async def update_lead_endpoint(
 async def convert_lead_endpoint(
     lead_id: uuid.UUID,
     request: Request,
+    payload: CRMLeadConvertRequest | None = Body(default=None),
     tenant: TenantContext = Depends(require_permission("crm.write")),
     session: AsyncSession = Depends(get_db_session),
 ) -> CRMLeadConversionResponse:
@@ -205,6 +357,7 @@ async def convert_lead_endpoint(
         tenant=tenant,
         lead_id=lead_id,
         ip_address=get_client_ip(request),
+        payload=payload,
     )
 
 
@@ -212,6 +365,9 @@ async def convert_lead_endpoint(
 async def list_deals_endpoint(
     stage_id: uuid.UUID | None = Query(default=None),
     status_filter: str | None = Query(default=None, alias="status"),
+    owner_user_id: uuid.UUID | None = Query(default=None),
+    date_from: date | None = Query(default=None),
+    date_to: date | None = Query(default=None),
     search: str | None = Query(default=None),
     limit: int = Query(default=50, ge=1, le=200),
     offset: int = Query(default=0, ge=0),
@@ -223,6 +379,9 @@ async def list_deals_endpoint(
         tenant=tenant,
         stage_id=stage_id,
         status=status_filter,
+        owner_user_id=owner_user_id,
+        date_from=date_from,
+        date_to=date_to,
         search=search,
         limit=limit,
         offset=offset,
@@ -266,6 +425,22 @@ async def update_deal_endpoint(
         payload=payload,
         ip_address=get_client_ip(request),
     )
+
+
+@router.delete("/deals/{deal_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_deal_endpoint(
+    deal_id: uuid.UUID,
+    request: Request,
+    tenant: TenantContext = Depends(require_permission("crm.delete")),
+    session: AsyncSession = Depends(get_db_session),
+) -> Response:
+    await delete_deal(
+        session,
+        tenant=tenant,
+        deal_id=deal_id,
+        ip_address=get_client_ip(request),
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post(

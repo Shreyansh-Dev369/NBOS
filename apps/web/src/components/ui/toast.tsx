@@ -135,12 +135,24 @@ export function ToastProvider({ children }: { children: ReactNode }) {
   );
 }
 
+interface ExtendedToastValue extends ToastContextValue {
+  success: (title: string, description?: string) => string;
+  error: (title: string, description?: string) => string;
+}
+
 const NOOP_TOAST: ToastContextValue = {
   toasts: [],
   notify: () => "noop",
   dismiss: () => {},
 };
 
-export function useToast(): ToastContextValue {
-  return useContext(ToastContext) ?? NOOP_TOAST;
+export function useToast(): ExtendedToastValue {
+  const ctx = useContext(ToastContext) ?? NOOP_TOAST;
+  return {
+    ...ctx,
+    success: (title: string, description?: string) =>
+      ctx.notify({ title, description, tone: "success" }),
+    error: (title: string, description?: string) =>
+      ctx.notify({ title, description, tone: "danger" }),
+  };
 }

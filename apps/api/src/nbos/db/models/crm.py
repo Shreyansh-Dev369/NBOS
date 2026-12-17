@@ -87,7 +87,14 @@ class CRMCompany(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(180), nullable=False)
     industry: Mapped[str] = mapped_column(String(80), default="", nullable=False)
     website: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    email: Mapped[str] = mapped_column(String(320), default="", nullable=False)
     phone: Mapped[str] = mapped_column(String(48), default="", nullable=False)
+    erp_customer_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("erp_customers.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     owner_user_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),
@@ -149,6 +156,7 @@ class CRMLead(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     email: Mapped[str] = mapped_column(String(320), default="", nullable=False)
     phone: Mapped[str] = mapped_column(String(48), default="", nullable=False)
     company_name: Mapped[str] = mapped_column(String(180), default="", nullable=False)
+    job_title: Mapped[str] = mapped_column(String(120), default="", nullable=False)
     source: Mapped[str] = mapped_column(String(48), default="inbound", nullable=False)
     status: Mapped[str] = mapped_column(String(24), default="new", nullable=False)
     owner_user_id: Mapped[uuid.UUID | None] = mapped_column(
@@ -157,6 +165,13 @@ class CRMLead(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         nullable=True,
     )
     notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    next_follow_up_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    last_activity_at: Mapped[datetime | None] = mapped_column(
+        DateTime(timezone=True), nullable=True
+    )
+    is_archived: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     converted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
@@ -210,6 +225,12 @@ class CRMDeal(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         ForeignKey("crm_contacts.id", ondelete="SET NULL"),
         nullable=True,
     )
+    erp_customer_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("erp_customers.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     owner_user_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),
@@ -219,8 +240,10 @@ class CRMDeal(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         Numeric(14, 2), default=Decimal("0.00"), nullable=False
     )
     currency: Mapped[str] = mapped_column(String(3), default="USD", nullable=False)
+    probability: Mapped[int] = mapped_column(Integer, default=20, nullable=False)
     expected_close_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     status: Mapped[str] = mapped_column(String(24), default="open", nullable=False)
+    lost_reason: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     closed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )

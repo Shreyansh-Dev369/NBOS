@@ -63,10 +63,12 @@ class ERPProduct(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(180), nullable=False)
     item_type: Mapped[str] = mapped_column(String(24), default="product", nullable=False)
     category: Mapped[str] = mapped_column(String(80), default="General", nullable=False)
+    unit: Mapped[str] = mapped_column(String(32), default="unit", nullable=False)
     description: Mapped[str] = mapped_column(Text, default="", nullable=False)
     unit_price: Mapped[Decimal] = mapped_column(
         Numeric(14, 2), default=Decimal("0.00"), nullable=False
     )
+    cost_price: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
     currency: Mapped[str] = mapped_column(String(3), default="USD", nullable=False)
     track_inventory: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     stock_quantity: Mapped[Decimal] = mapped_column(

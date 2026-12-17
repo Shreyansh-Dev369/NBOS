@@ -1,14 +1,16 @@
-"""Finance service: Decimal-safe ledger, server-computed invoices, payments, CSV & PDF export."""
+"""Finance service: Decimal ledger, invoices, payments, AR reports, CSV & PDF export."""
 
 from __future__ import annotations
 
 import csv
 import io
+import re
 import uuid
-from datetime import date
-from decimal import ROUND_HALF_UP, Decimal
+from datetime import UTC, date, datetime
+from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -27,20 +29,28 @@ from nbos.db.models import (
 )
 from nbos.db.repository import TenantContext, TenantScopedRepository
 from nbos.schemas.finance import (
+    FinanceAgingBucketRead,
     FinanceCategoryCreate,
     FinanceInvoiceCreate,
     FinanceInvoiceDetailRead,
+    FinanceInvoiceItemCreate,
     FinanceInvoiceItemRead,
     FinanceInvoiceRead,
+    FinanceInvoiceUpdate,
     FinanceMonthlyTrend,
     FinancePaymentCreate,
+    FinancePaymentHistoryRead,
     FinancePaymentRead,
+    FinanceReceivablesCustomerSummary,
+    FinanceReceivablesReportRead,
     FinanceSummaryRead,
     FinanceTransactionCreate,
     FinanceTransactionRead,
     FinanceTransactionUpdate,
 )
+from nbos.services._helpers import escape_like, money, qty
 from nbos.services.audit_service import record_audit_event
+from nbos.services.notification_service import notify_users_with_permission
 
 _DEFAULT_CATEGORIES: tuple[tuple[str, str], ...] = (
     ("Sales Revenue", "income"),
@@ -49,14 +59,7 @@ _DEFAULT_CATEGORIES: tuple[tuple[str, str], ...] = (
     ("Vendor Purchases", "expense"),
     ("Payroll & Contractors", "expense"),
 )
-
-
-def _money(val: Decimal) -> Decimal:
-    return val.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
-
-
-def _qty(val: Decimal) -> Decimal:
-    return val.quantize(Decimal("0.001"), rounding=ROUND_HALF_UP)
+_INV_NUM_RE = re.compile(r"^INV-(\d+)$")
 
 
 async def ensure_default_categories(
@@ -157,6 +160,7 @@ async def list_transactions(
     *,
     tenant: TenantContext,
     kind: str | None = None,
+    customer_id: uuid.UUID | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
     search: str | None = None,
@@ -178,12 +182,15 @@ async def list_transactions(
     filters = []
     if kind:
         filters.append(FinanceTransaction.kind == kind)
+    if customer_id is not None:
+        filters.append(FinanceTransaction.customer_id == customer_id)
     if date_from:
         filters.append(FinanceTransaction.transaction_date >= date_from)
     if date_to:
         filters.append(FinanceTransaction.transaction_date <= date_to)
     if search and search.strip():
-        filters.append(FinanceTransaction.description.ilike(f"%{search.strip()}%"))
+        pat = f"%{escape_like(search.strip())}%"
+        filters.append(FinanceTransaction.description.ilike(pat, escape="\\"))
     if filters:
         stmt = stmt.where(*filters)
         count_stmt = count_stmt.where(*filters)
@@ -250,7 +257,7 @@ async def create_transaction(
         organization_id=tenant.organization_id,
         kind=payload.kind,
         category_id=payload.category_id,
-        amount=_money(payload.amount),
+        amount=money(payload.amount),
         currency=payload.currency.upper(),
         transaction_date=payload.transaction_date,
         description=payload.description.strip(),
@@ -314,7 +321,7 @@ async def update_transaction(
             raise ValidationError("Invalid category for this transaction.")
         tx.category_id = cat.id
     if payload.amount is not None:
-        tx.amount = _money(payload.amount)
+        tx.amount = money(payload.amount)
     if payload.transaction_date is not None:
         tx.transaction_date = payload.transaction_date
     if payload.description is not None:
@@ -348,12 +355,14 @@ async def export_transactions_csv(
     session: AsyncSession,
     *,
     tenant: TenantContext,
+    kind: str | None = None,
     date_from: date | None = None,
     date_to: date | None = None,
 ) -> str:
     rows, _ = await list_transactions(
         session,
         tenant=tenant,
+        kind=kind,
         date_from=date_from,
         date_to=date_to,
         limit=2000,
@@ -404,6 +413,7 @@ def _to_invoice_read(inv: FinanceInvoice) -> FinanceInvoiceRead:
         due_date=inv.due_date,
         currency=inv.currency,
         status=inv.status,
+        payment_terms=inv.payment_terms,
         is_overdue=_is_invoice_overdue(inv, today),
         subtotal_amount=inv.subtotal_amount,
         discount_amount=inv.discount_amount,
@@ -412,8 +422,79 @@ def _to_invoice_read(inv: FinanceInvoice) -> FinanceInvoiceRead:
         amount_paid=inv.amount_paid,
         balance_due=inv.balance_due,
         notes=inv.notes,
+        sent_at=inv.sent_at,
+        void_reason=inv.void_reason,
+        voided_at=inv.voided_at,
         created_at=inv.created_at,
     )
+
+
+async def _compute_invoice_lines(
+    session: AsyncSession,
+    *,
+    tenant: TenantContext,
+    items: list[FinanceInvoiceItemCreate],
+    discount_amount: Decimal,
+) -> tuple[Decimal, Decimal, Decimal, Decimal, list[FinanceInvoiceItem]]:
+    """Compute authoritative server-side Decimal line & invoice totals."""
+    subtotal = Decimal("0.00")
+    total_tax = Decimal("0.00")
+    computed_items: list[FinanceInvoiceItem] = []
+
+    for item in items:
+        if (
+            item.product_id is not None
+            and await TenantScopedRepository(session, ERPProduct).get_by_id(
+                tenant, item.product_id
+            )
+            is None
+        ):
+            raise ValidationError("Referenced product does not belong to this organization.")
+        q_val = qty(item.quantity)
+        unit_price = money(item.unit_price)
+        line_sub = money(q_val * unit_price)
+        line_tax = money(line_sub * (item.tax_rate_percent / Decimal("100")))
+        line_tot = money(line_sub + line_tax)
+        subtotal = money(subtotal + line_sub)
+        total_tax = money(total_tax + line_tax)
+        computed_items.append(
+            FinanceInvoiceItem(
+                organization_id=tenant.organization_id,
+                product_id=item.product_id,
+                description=item.description.strip(),
+                quantity=q_val,
+                unit_price=unit_price,
+                tax_rate_percent=money(item.tax_rate_percent),
+                line_subtotal=line_sub,
+                line_tax=line_tax,
+                line_total=line_tot,
+            )
+        )
+
+    discount = money(discount_amount)
+    gross = money(subtotal + total_tax)
+    if discount > gross:
+        raise ValidationError("Invoice discount cannot exceed subtotal plus tax.")
+    total_amount = money(gross - discount)
+    return subtotal, discount, total_tax, total_amount, computed_items
+
+
+async def _next_invoice_number(
+    session: AsyncSession, *, organization_id: uuid.UUID
+) -> str:
+    nums = (
+        await session.execute(
+            select(FinanceInvoice.invoice_number).where(
+                FinanceInvoice.organization_id == organization_id
+            )
+        )
+    ).scalars().all()
+    max_seq = 0
+    for n in nums:
+        m = _INV_NUM_RE.match(n)
+        if m:
+            max_seq = max(max_seq, int(m.group(1)))
+    return f"INV-{max_seq + 1:04d}"
 
 
 async def list_invoices(
@@ -421,20 +502,49 @@ async def list_invoices(
     *,
     tenant: TenantContext,
     status: str | None = None,
+    customer_id: uuid.UUID | None = None,
+    overdue_only: bool = False,
+    search: str | None = None,
     limit: int = 50,
     offset: int = 0,
 ) -> tuple[list[FinanceInvoiceRead], int]:
     stmt = (
         select(FinanceInvoice)
+        .outerjoin(ERPCustomer, FinanceInvoice.customer_id == ERPCustomer.id)
         .where(FinanceInvoice.organization_id == tenant.organization_id)
         .options(selectinload(FinanceInvoice.customer))
     )
-    count_stmt = select(func.count(FinanceInvoice.id)).where(
-        FinanceInvoice.organization_id == tenant.organization_id
+    count_stmt = (
+        select(func.count(FinanceInvoice.id))
+        .outerjoin(ERPCustomer, FinanceInvoice.customer_id == ERPCustomer.id)
+        .where(FinanceInvoice.organization_id == tenant.organization_id)
     )
+    filters = []
     if status:
-        stmt = stmt.where(FinanceInvoice.status == status)
-        count_stmt = count_stmt.where(FinanceInvoice.status == status)
+        filters.append(FinanceInvoice.status == status)
+    if customer_id is not None:
+        filters.append(FinanceInvoice.customer_id == customer_id)
+    if overdue_only:
+        today = date.today()
+        filters.extend(
+            [
+                FinanceInvoice.status.notin_(["paid", "void", "draft"]),
+                FinanceInvoice.balance_due > Decimal("0.00"),
+                FinanceInvoice.due_date < today,
+            ]
+        )
+    if search and search.strip():
+        pat = f"%{escape_like(search.strip())}%"
+        filters.append(
+            or_(
+                FinanceInvoice.invoice_number.ilike(pat, escape="\\"),
+                FinanceInvoice.notes.ilike(pat, escape="\\"),
+                ERPCustomer.name.ilike(pat, escape="\\"),
+            )
+        )
+    if filters:
+        stmt = stmt.where(*filters)
+        count_stmt = count_stmt.where(*filters)
 
     total = int((await session.execute(count_stmt)).scalar_one())
     rows = (
@@ -471,57 +581,16 @@ async def create_invoice(
             raise ValidationError("Referenced ERP sale does not belong to this organization.")
         sale.financial_status = "invoiced"
 
-    # Server-side line item and invoice total computation (never trust client totals)
-    subtotal = Decimal("0.00")
-    total_tax = Decimal("0.00")
-    computed_items: list[FinanceInvoiceItem] = []
-
-    for item in payload.items:
-        if (
-            item.product_id is not None
-            and await TenantScopedRepository(session, ERPProduct).get_by_id(
-                tenant, item.product_id
-            )
-            is None
-        ):
-            raise ValidationError("Referenced product does not belong to this organization.")
-        qty = _qty(item.quantity)
-        unit_price = _money(item.unit_price)
-        line_sub = _money(qty * unit_price)
-        line_tax = _money(line_sub * (item.tax_rate_percent / Decimal("100")))
-        line_tot = _money(line_sub + line_tax)
-        subtotal = _money(subtotal + line_sub)
-        total_tax = _money(total_tax + line_tax)
-        computed_items.append(
-            FinanceInvoiceItem(
-                organization_id=tenant.organization_id,
-                product_id=item.product_id,
-                description=item.description.strip(),
-                quantity=qty,
-                unit_price=unit_price,
-                tax_rate_percent=item.tax_rate_percent,
-                line_subtotal=line_sub,
-                line_tax=line_tax,
-                line_total=line_tot,
-            )
-        )
-
-    discount = _money(payload.discount_amount)
-    gross = _money(subtotal + total_tax)
-    if discount > gross:
-        raise ValidationError("Invoice discount cannot exceed subtotal plus tax.")
-    total_amount = _money(gross - discount)
-
-    existing_count = int(
-        (
-            await session.execute(
-                select(func.count(FinanceInvoice.id)).where(
-                    FinanceInvoice.organization_id == tenant.organization_id
-                )
-            )
-        ).scalar_one()
+    subtotal, discount, total_tax, total_amount, computed_items = await _compute_invoice_lines(
+        session,
+        tenant=tenant,
+        items=payload.items,
+        discount_amount=payload.discount_amount,
     )
-    inv_number = f"INV-{existing_count + 1:04d}"
+    inv_number = await _next_invoice_number(
+        session, organization_id=tenant.organization_id
+    )
+    now_utc = datetime.now(UTC)
 
     invoice = FinanceInvoice(
         organization_id=tenant.organization_id,
@@ -532,6 +601,7 @@ async def create_invoice(
         due_date=payload.due_date,
         currency=payload.currency.upper(),
         status=payload.status,
+        payment_terms=payload.payment_terms.strip() or "Net 30",
         subtotal_amount=subtotal,
         discount_amount=discount,
         tax_amount=total_tax,
@@ -539,6 +609,8 @@ async def create_invoice(
         amount_paid=Decimal("0.00"),
         balance_due=total_amount,
         notes=payload.notes.strip(),
+        sent_at=now_utc if payload.status == "issued" else None,
+        sent_by_user_id=tenant.user_id if payload.status == "issued" else None,
         created_by_user_id=tenant.user_id,
     )
     session.add(invoice)
@@ -547,6 +619,29 @@ async def create_invoice(
     for line in computed_items:
         line.invoice_id = invoice.id
         session.add(line)
+
+    if payload.status == "issued":
+        await notify_users_with_permission(
+            session,
+            organization_id=tenant.organization_id,
+            permission_code="finance.approve",
+            exclude_user_id=tenant.user_id,
+            category="finance",
+            title=f"Invoice {inv_number} issued",
+            body=f"{customer.name} · {invoice.currency} {invoice.total_amount}",
+            action_url=f"/app/finance/invoices/{invoice.id}",
+        )
+        if invoice.due_date < date.today() and invoice.balance_due > Decimal("0.00"):
+            await notify_users_with_permission(
+                session,
+                organization_id=tenant.organization_id,
+                permission_code="finance.read",
+                exclude_user_id=None,
+                category="finance",
+                title=f"Invoice {inv_number} is overdue",
+                body=f"{customer.name} · Due {invoice.due_date.isoformat()}",
+                action_url=f"/app/finance/invoices/{invoice.id}",
+            )
 
     await record_audit_event(
         session,
@@ -560,6 +655,140 @@ async def create_invoice(
     )
     await session.commit()
     return await get_invoice_detail(session, tenant=tenant, invoice_id=invoice.id)
+
+
+async def update_draft_invoice(
+    session: AsyncSession,
+    *,
+    tenant: TenantContext,
+    invoice_id: uuid.UUID,
+    payload: FinanceInvoiceUpdate,
+    ip_address: str,
+) -> FinanceInvoiceDetailRead:
+    """Strictly allow editing draft invoices only; finalized invoices remain immutable."""
+    inv = (
+        await session.execute(
+            select(FinanceInvoice)
+            .where(
+                FinanceInvoice.id == invoice_id,
+                FinanceInvoice.organization_id == tenant.organization_id,
+            )
+            .options(selectinload(FinanceInvoice.items))
+        )
+    ).scalar_one_or_none()
+    if inv is None:
+        raise NotFoundError("Invoice was not found.")
+    if inv.status != "draft":
+        raise ConflictError(
+            f"Finalized invoices cannot be modified (current status: '{inv.status}'). "
+            "Use voiding or an approved adjustment workflow instead."
+        )
+
+    if payload.customer_id is not None:
+        cust = await TenantScopedRepository(session, ERPCustomer).get_by_id(
+            tenant, payload.customer_id
+        )
+        if cust is None:
+            raise ValidationError("Customer does not belong to this organization.")
+        inv.customer_id = cust.id
+
+    next_issue = payload.issue_date or inv.issue_date
+    next_due = payload.due_date or inv.due_date
+    if next_due < next_issue:
+        raise ValidationError("Invoice due date cannot precede issue date.")
+    inv.issue_date = next_issue
+    inv.due_date = next_due
+
+    if payload.currency is not None:
+        inv.currency = payload.currency.upper()
+    if payload.payment_terms is not None:
+        inv.payment_terms = payload.payment_terms.strip() or "Net 30"
+    if payload.notes is not None:
+        inv.notes = payload.notes.strip()
+
+    discount = (
+        money(payload.discount_amount)
+        if payload.discount_amount is not None
+        else inv.discount_amount
+    )
+
+    if payload.items is not None:
+        subtotal, discount, total_tax, total_amount, new_lines = (
+            await _compute_invoice_lines(
+                session,
+                tenant=tenant,
+                items=payload.items,
+                discount_amount=discount,
+            )
+        )
+        for existing_item in list(inv.items):
+            await session.delete(existing_item)
+        await session.flush()
+        for line in new_lines:
+            line.invoice_id = inv.id
+            session.add(line)
+        inv.subtotal_amount = subtotal
+        inv.tax_amount = total_tax
+        inv.discount_amount = discount
+        inv.total_amount = total_amount
+        inv.balance_due = total_amount
+    elif payload.discount_amount is not None:
+        gross = money(inv.subtotal_amount + inv.tax_amount)
+        if discount > gross:
+            raise ValidationError("Invoice discount cannot exceed subtotal plus tax.")
+        inv.discount_amount = discount
+        inv.total_amount = money(gross - discount)
+        inv.balance_due = inv.total_amount
+
+    await record_audit_event(
+        session,
+        action="finance.invoice.update",
+        entity_type="finance_invoice",
+        entity_id=str(inv.id),
+        organization_id=tenant.organization_id,
+        actor_user_id=tenant.user_id,
+        ip_address=ip_address,
+        metadata={"invoice_number": inv.invoice_number, "total_amount": str(inv.total_amount)},
+    )
+    await session.commit()
+    return await get_invoice_detail(session, tenant=tenant, invoice_id=inv.id)
+
+
+async def delete_draft_invoice(
+    session: AsyncSession,
+    *,
+    tenant: TenantContext,
+    invoice_id: uuid.UUID,
+    ip_address: str,
+) -> None:
+    inv = await TenantScopedRepository(session, FinanceInvoice).get_by_id(
+        tenant, invoice_id
+    )
+    if inv is None:
+        raise NotFoundError("Invoice was not found.")
+    if inv.status != "draft":
+        raise ConflictError(
+            "Only draft invoices can be deleted; finalized invoices must be voided."
+        )
+    if inv.erp_sale_id is not None:
+        sale = await TenantScopedRepository(session, ERPSaleRecord).get_by_id(
+            tenant, inv.erp_sale_id
+        )
+        if sale is not None:
+            sale.financial_status = "unbilled"
+
+    await record_audit_event(
+        session,
+        action="finance.invoice.delete",
+        entity_type="finance_invoice",
+        entity_id=str(inv.id),
+        organization_id=tenant.organization_id,
+        actor_user_id=tenant.user_id,
+        ip_address=ip_address,
+        metadata={"invoice_number": inv.invoice_number},
+    )
+    await session.delete(inv)
+    await session.commit()
 
 
 async def get_invoice_detail(
@@ -603,14 +832,35 @@ async def issue_invoice(
     invoice_id: uuid.UUID,
     ip_address: str,
 ) -> FinanceInvoiceDetailRead:
-    inv = await TenantScopedRepository(session, FinanceInvoice).get_by_id(
-        tenant, invoice_id
-    )
+    inv = (
+        await session.execute(
+            select(FinanceInvoice)
+            .where(
+                FinanceInvoice.id == invoice_id,
+                FinanceInvoice.organization_id == tenant.organization_id,
+            )
+            .options(selectinload(FinanceInvoice.customer))
+        )
+    ).scalar_one_or_none()
     if inv is None:
         raise NotFoundError("Invoice was not found.")
     if inv.status != "draft":
         raise ConflictError(f"Only draft invoices can be issued (current: {inv.status}).")
     inv.status = "issued"
+    inv.sent_at = datetime.now(UTC)
+    inv.sent_by_user_id = tenant.user_id
+
+    await notify_users_with_permission(
+        session,
+        organization_id=tenant.organization_id,
+        permission_code="finance.approve",
+        exclude_user_id=tenant.user_id,
+        category="finance",
+        title=f"Invoice {inv.invoice_number} issued",
+        body=f"{inv.customer.name} · {inv.currency} {inv.total_amount}",
+        action_url=f"/app/finance/invoices/{inv.id}",
+    )
+
     await record_audit_event(
         session,
         action="finance.invoice.issue",
@@ -630,16 +880,29 @@ async def void_invoice(
     tenant: TenantContext,
     invoice_id: uuid.UUID,
     ip_address: str,
+    reason: str = "",
 ) -> FinanceInvoiceDetailRead:
     inv = await TenantScopedRepository(session, FinanceInvoice).get_by_id(
         tenant, invoice_id
     )
     if inv is None:
         raise NotFoundError("Invoice was not found.")
+    if inv.status == "void":
+        raise ConflictError("Invoice is already void.")
     if inv.amount_paid > Decimal("0.00"):
         raise ConflictError("Cannot void an invoice that already has recorded payments.")
     inv.status = "void"
     inv.balance_due = Decimal("0.00")
+    inv.void_reason = reason.strip()
+    inv.voided_at = datetime.now(UTC)
+    inv.voided_by_user_id = tenant.user_id
+    if inv.erp_sale_id is not None:
+        sale = await TenantScopedRepository(session, ERPSaleRecord).get_by_id(
+            tenant, inv.erp_sale_id
+        )
+        if sale is not None:
+            sale.financial_status = "unbilled"
+
     await record_audit_event(
         session,
         action="finance.invoice.void",
@@ -648,6 +911,7 @@ async def void_invoice(
         organization_id=tenant.organization_id,
         actor_user_id=tenant.user_id,
         ip_address=ip_address,
+        metadata={"reason": inv.void_reason},
     )
     await session.commit()
     return await get_invoice_detail(session, tenant=tenant, invoice_id=inv.id)
@@ -661,15 +925,37 @@ async def record_invoice_payment(
     payload: FinancePaymentCreate,
     ip_address: str,
 ) -> FinanceInvoiceDetailRead:
-    inv = await TenantScopedRepository(session, FinanceInvoice).get_by_id(
-        tenant, invoice_id
+    stmt = select(FinanceInvoice).where(
+        FinanceInvoice.id == invoice_id,
+        FinanceInvoice.organization_id == tenant.organization_id,
     )
+    bind = session.get_bind()
+    if bind is not None and bind.dialect.name == "postgresql":
+        stmt = stmt.with_for_update()
+
+    inv = (await session.execute(stmt)).scalar_one_or_none()
     if inv is None:
         raise NotFoundError("Invoice was not found.")
     if inv.status in {"draft", "void"}:
         raise ConflictError(f"Cannot record payment on a '{inv.status}' invoice.")
 
-    pay_amt = _money(payload.amount)
+    idem = payload.idempotency_key.strip() if payload.idempotency_key else None
+    if idem:
+        existing_idem = (
+            await session.execute(
+                select(FinancePayment.id).where(
+                    FinancePayment.organization_id == tenant.organization_id,
+                    FinancePayment.invoice_id == inv.id,
+                    FinancePayment.idempotency_key == idem,
+                )
+            )
+        ).scalar_one_or_none()
+        if existing_idem is not None:
+            raise ConflictError(
+                "Duplicate payment submission rejected for this idempotency key."
+            )
+
+    pay_amt = money(payload.amount)
     if pay_amt > inv.balance_due:
         raise ConflictError(
             f"Payment amount ({pay_amt}) exceeds outstanding balance ({inv.balance_due})."
@@ -682,13 +968,14 @@ async def record_invoice_payment(
         payment_date=payload.payment_date,
         method=payload.method,
         reference=payload.reference.strip(),
+        idempotency_key=idem,
         notes=payload.notes.strip(),
         recorded_by_user_id=tenant.user_id,
     )
     session.add(payment)
 
-    inv.amount_paid = _money(inv.amount_paid + pay_amt)
-    inv.balance_due = _money(inv.total_amount - inv.amount_paid)
+    inv.amount_paid = money(inv.amount_paid + pay_amt)
+    inv.balance_due = money(inv.total_amount - inv.amount_paid)
     inv.status = "paid" if inv.balance_due == Decimal("0.00") else "partially_paid"
 
     if inv.status == "paid" and inv.erp_sale_id is not None:
@@ -719,6 +1006,17 @@ async def record_invoice_payment(
         )
     )
 
+    await notify_users_with_permission(
+        session,
+        organization_id=tenant.organization_id,
+        permission_code="finance.read",
+        exclude_user_id=tenant.user_id,
+        category="finance",
+        title=f"Payment recorded on {inv.invoice_number}",
+        body=f"{inv.currency} {pay_amt} via {payload.method.replace('_', ' ')}",
+        action_url=f"/app/finance/invoices/{inv.id}",
+    )
+
     await record_audit_event(
         session,
         action="finance.payment.record",
@@ -733,8 +1031,220 @@ async def record_invoice_payment(
             "balance_due": str(inv.balance_due),
         },
     )
-    await session.commit()
+    try:
+        await session.commit()
+    except IntegrityError as exc:
+        await session.rollback()
+        raise ConflictError("Duplicate payment submission rejected.") from exc
     return await get_invoice_detail(session, tenant=tenant, invoice_id=inv.id)
+
+
+async def list_payments(
+    session: AsyncSession,
+    *,
+    tenant: TenantContext,
+    customer_id: uuid.UUID | None = None,
+    method: str | None = None,
+    search: str | None = None,
+    limit: int = 50,
+    offset: int = 0,
+) -> tuple[list[FinancePaymentHistoryRead], int]:
+    stmt = (
+        select(FinancePayment, FinanceInvoice, ERPCustomer.name)
+        .join(FinanceInvoice, FinanceInvoice.id == FinancePayment.invoice_id)
+        .join(ERPCustomer, ERPCustomer.id == FinanceInvoice.customer_id)
+        .where(FinancePayment.organization_id == tenant.organization_id)
+    )
+    count_stmt = (
+        select(func.count(FinancePayment.id))
+        .join(FinanceInvoice, FinanceInvoice.id == FinancePayment.invoice_id)
+        .join(ERPCustomer, ERPCustomer.id == FinanceInvoice.customer_id)
+        .where(FinancePayment.organization_id == tenant.organization_id)
+    )
+    filters = []
+    if customer_id is not None:
+        filters.append(FinanceInvoice.customer_id == customer_id)
+    if method:
+        filters.append(FinancePayment.method == method)
+    if search and search.strip():
+        pat = f"%{escape_like(search.strip())}%"
+        filters.append(
+            or_(
+                FinanceInvoice.invoice_number.ilike(pat, escape="\\"),
+                FinancePayment.reference.ilike(pat, escape="\\"),
+                ERPCustomer.name.ilike(pat, escape="\\"),
+            )
+        )
+    if filters:
+        stmt = stmt.where(*filters)
+        count_stmt = count_stmt.where(*filters)
+
+    total = int((await session.execute(count_stmt)).scalar_one())
+    rows = (
+        await session.execute(
+            stmt.order_by(FinancePayment.payment_date.desc(), FinancePayment.created_at.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+    ).all()
+    items = [
+        FinancePaymentHistoryRead(
+            id=pay.id,
+            invoice_id=pay.invoice_id,
+            invoice_number=inv.invoice_number,
+            customer_id=inv.customer_id,
+            customer_name=cust_name,
+            amount=pay.amount,
+            currency=inv.currency,
+            payment_date=pay.payment_date,
+            method=pay.method,
+            reference=pay.reference,
+            notes=pay.notes,
+            created_at=pay.created_at,
+        )
+        for pay, inv, cust_name in rows
+    ]
+    return items, total
+
+
+async def sync_overdue_invoice_notifications(
+    session: AsyncSession, *, tenant: TenantContext
+) -> int:
+    """Create deduplicated in-app alerts for overdue unpaid invoices."""
+    today = date.today()
+    rows = (
+        await session.execute(
+            select(FinanceInvoice)
+            .where(
+                FinanceInvoice.organization_id == tenant.organization_id,
+                FinanceInvoice.status.notin_(["paid", "void", "draft"]),
+                FinanceInvoice.balance_due > Decimal("0.00"),
+                FinanceInvoice.due_date < today,
+            )
+            .options(selectinload(FinanceInvoice.customer))
+            .order_by(FinanceInvoice.due_date.asc())
+        )
+    ).scalars().all()
+
+    created = 0
+    for inv in rows:
+        count = await notify_users_with_permission(
+            session,
+            organization_id=tenant.organization_id,
+            permission_code="finance.read",
+            exclude_user_id=None,
+            category="finance",
+            title=f"Invoice {inv.invoice_number} is overdue",
+            body=f"{inv.customer.name} · Balance {inv.currency} {inv.balance_due}",
+            action_url=f"/app/finance/invoices/{inv.id}",
+        )
+        if count > 0:
+            created += 1
+    if created > 0:
+        await session.commit()
+    return created
+
+
+async def get_receivables_report(
+    session: AsyncSession, *, tenant: TenantContext
+) -> FinanceReceivablesReportRead:
+    today = date.today()
+    invs = (
+        await session.execute(
+            select(FinanceInvoice)
+            .where(FinanceInvoice.organization_id == tenant.organization_id)
+            .options(selectinload(FinanceInvoice.customer))
+            .order_by(FinanceInvoice.due_date.asc())
+        )
+    ).scalars().all()
+
+    status_counts: dict[str, int] = {
+        "draft": 0,
+        "issued": 0,
+        "partially_paid": 0,
+        "paid": 0,
+        "void": 0,
+    }
+    for inv in invs:
+        status_counts[inv.status] = status_counts.get(inv.status, 0) + 1
+
+    active_invs = [i for i in invs if i.status not in {"draft", "void"}]
+    total_invoiced = money(sum((i.total_amount for i in active_invs), Decimal("0.00")))
+    cash_received = money(sum((i.amount_paid for i in active_invs), Decimal("0.00")))
+    outstanding = money(sum((i.balance_due for i in active_invs), Decimal("0.00")))
+
+    buckets: dict[str, list[FinanceInvoice]] = {
+        "Current": [],
+        "1-30 days overdue": [],
+        "31-60 days overdue": [],
+        "60+ days overdue": [],
+    }
+    overdue_invs: list[FinanceInvoice] = []
+    customer_map: dict[uuid.UUID, FinanceReceivablesCustomerSummary] = {}
+
+    for inv in active_invs:
+        entry = customer_map.get(inv.customer_id)
+        if entry is None:
+            entry = FinanceReceivablesCustomerSummary(
+                customer_id=inv.customer_id,
+                customer_name=inv.customer.name,
+                customer_code=inv.customer.customer_code,
+                open_invoices_count=0,
+                overdue_invoices_count=0,
+                total_invoiced=Decimal("0.00"),
+                amount_paid=Decimal("0.00"),
+                outstanding_balance=Decimal("0.00"),
+            )
+            customer_map[inv.customer_id] = entry
+
+        entry.total_invoiced = money(entry.total_invoiced + inv.total_amount)
+        entry.amount_paid = money(entry.amount_paid + inv.amount_paid)
+        entry.outstanding_balance = money(entry.outstanding_balance + inv.balance_due)
+
+        if inv.balance_due > Decimal("0.00") and inv.status != "paid":
+            entry.open_invoices_count += 1
+            days_past = (today - inv.due_date).days
+            if days_past <= 0:
+                buckets["Current"].append(inv)
+            else:
+                overdue_invs.append(inv)
+                entry.overdue_invoices_count += 1
+                if days_past <= 30:
+                    buckets["1-30 days overdue"].append(inv)
+                elif days_past <= 60:
+                    buckets["31-60 days overdue"].append(inv)
+                else:
+                    buckets["60+ days overdue"].append(inv)
+
+    aging_buckets = [
+        FinanceAgingBucketRead(
+            bucket=name,
+            invoices_count=len(rows),
+            total_balance=money(sum((r.balance_due for r in rows), Decimal("0.00"))),
+        )
+        for name, rows in buckets.items()
+    ]
+    overdue_receivables = money(
+        sum((r.balance_due for r in overdue_invs), Decimal("0.00"))
+    )
+    customer_balances = sorted(
+        customer_map.values(),
+        key=lambda row: row.outstanding_balance,
+        reverse=True,
+    )
+
+    return FinanceReceivablesReportRead(
+        as_of_date=today,
+        total_invoiced=total_invoiced,
+        cash_received=cash_received,
+        outstanding_receivables=outstanding,
+        overdue_receivables=overdue_receivables,
+        overdue_invoices_count=len(overdue_invs),
+        status_counts=status_counts,
+        aging_buckets=aging_buckets,
+        overdue_invoices=[_to_invoice_read(r) for r in overdue_invs],
+        customer_balances=customer_balances,
+    )
 
 
 async def get_finance_summary(
@@ -761,10 +1271,10 @@ async def get_finance_summary(
         )
     ).all()
 
-    total_income = _money(
+    total_income = money(
         sum((t.amount for t in txs if t.kind == "income"), Decimal("0.00"))
     )
-    total_expenses = _money(
+    total_expenses = money(
         sum((t.amount for t in txs if t.kind == "expense"), Decimal("0.00"))
     )
 
@@ -775,9 +1285,9 @@ async def get_finance_summary(
             ym, {"income": Decimal("0.00"), "expense": Decimal("0.00")}
         )
         if t.kind == "income":
-            bucket["income"] = _money(bucket["income"] + t.amount)
+            bucket["income"] = money(bucket["income"] + t.amount)
         else:
-            bucket["expense"] = _money(bucket["expense"] + t.amount)
+            bucket["expense"] = money(bucket["expense"] + t.amount)
 
     trends = [
         FinanceMonthlyTrend(month=k, income=v["income"], expense=v["expense"])
@@ -804,16 +1314,12 @@ async def get_finance_summary(
 
     today = date.today()
     active_invs = [i for i in invs if i.status not in {"draft", "void"}]
-    total_invoiced = _money(
-        sum((i.total_amount for i in active_invs), Decimal("0.00"))
-    )
-    cash_received = _money(
-        sum((i.amount_paid for i in active_invs), Decimal("0.00"))
-    )
-    outstanding_balance = _money(
+    total_invoiced = money(sum((i.total_amount for i in active_invs), Decimal("0.00")))
+    cash_received = money(sum((i.amount_paid for i in active_invs), Decimal("0.00")))
+    outstanding_balance = money(
         sum((i.balance_due for i in active_invs), Decimal("0.00"))
     )
-    paid_count = sum(1 for i in active_invs if i.status == "paid")
+    paid_count = sum(1 for i in invs if i.status == "paid")
     overdue_count = sum(
         1
         for i in active_invs
@@ -823,12 +1329,16 @@ async def get_finance_summary(
     return FinanceSummaryRead(
         total_income=total_income,
         total_expenses=total_expenses,
-        net_operating_difference=_money(total_income - total_expenses),
+        net_operating_difference=money(total_income - total_expenses),
         total_invoiced=total_invoiced,
         cash_received=cash_received,
         outstanding_balance=outstanding_balance,
         paid_invoices_count=paid_count,
         overdue_invoices_count=overdue_count,
+        draft_invoices_count=sum(1 for i in invs if i.status == "draft"),
+        issued_invoices_count=sum(1 for i in invs if i.status == "issued"),
+        partially_paid_invoices_count=sum(1 for i in invs if i.status == "partially_paid"),
+        void_invoices_count=sum(1 for i in invs if i.status == "void"),
         monthly_trends=trends,
     )
 
@@ -842,7 +1352,10 @@ def render_invoice_pdf_bytes(invoice: FinanceInvoiceDetailRead, org_name: str) -
     lines = [
         f"{org_name} - INVOICE {invoice.invoice_number}",
         f"Customer: {invoice.customer_name}",
-        f"Issue Date: {invoice.issue_date.isoformat()}    Due Date: {invoice.due_date.isoformat()}",
+        (
+            f"Issue: {invoice.issue_date.isoformat()}    "
+            f"Due: {invoice.due_date.isoformat()}    Terms: {invoice.payment_terms}"
+        ),
         f"Status: {invoice.status.upper()}    Currency: {invoice.currency}",
         "-" * 72,
         "ITEMS:",

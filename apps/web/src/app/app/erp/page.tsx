@@ -1,31 +1,65 @@
 "use client";
 
+import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { Plus, Search } from "lucide-react";
-import { AppShell } from "@/components/shell/app-shell";
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
-import { DataTable, type TableColumn } from "@/components/ui/data-table";
-import { Dialog } from "@/components/ui/dialog";
-import { FormField, Input, Select } from "@/components/ui/form-field";
-import { MetricStrip } from "@/components/ui/metric-card";
-import { ErrorState, LoadingState } from "@/components/ui/state-view";
-import { ApiClientError, apiFetch } from "@/lib/api-client";
+import {
+  Building2,
+  Package,
+  Plus,
+  Receipt,
+  ShoppingCart,
+  Truck,
+  Users,
+} from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
+import { apiFetch, ApiClientError } from "@/lib/api-client";
 import { useAsyncResource } from "@/lib/use-async-resource";
 import type {
   ERPCustomerRead,
   ERPDepartmentRead,
-  ERPInventoryMovementRead,
   ERPOverviewSummary,
   ERPProductRead,
   ERPPurchaseRead,
   ERPSaleRead,
   ERPVendorRead,
+  FinanceInvoiceRead,
+  OrganizationRead,
   PaginatedResponse,
 } from "@/lib/types";
+import {
+  computeDatePreset,
+  type DatePresetKey,
+} from "@/components/dashboard/dashboard-utils";
+import { AppShell } from "@/components/shell/app-shell";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { DataTable, type TableColumn } from "@/components/ui/data-table";
+import { Dialog } from "@/components/ui/dialog";
+import { FormField, Input, Select, ValidationMessage } from "@/components/ui/form-field";
+import { TintedMetricCard } from "@/components/ui/metric-card";
+import { PagePanel } from "@/components/ui/page-panel";
+import { Pagination } from "@/components/ui/pagination";
+import { SearchField } from "@/components/ui/search-field";
+import { EmptyState, ErrorState, LoadingState } from "@/components/ui/state-view";
+import { useToast } from "@/components/ui/toast";
+import {
+  ModuleAccessGuard,
+  formatDecimalString,
+  formatDisplayDate,
+  formatMoney,
+  getStatusBadgeTone,
+} from "@/components/modules/module-shared";
+import {
+  CreateCustomerDialog,
+  CreateProductDialog,
+  CreatePurchaseDialog,
+  CreateSaleDialog,
+  VendorFormDialog,
+} from "@/components/modules/erp-modals";
 
-type ErpTab =
+type ERPTab =
+  | "overview"
   | "products"
   | "customers"
   | "vendors"
@@ -33,778 +67,1285 @@ type ErpTab =
   | "purchases"
   | "departments";
 
-interface ErpBundle {
-  summary: ERPOverviewSummary;
-  products: ERPProductRead[];
-  customers: ERPCustomerRead[];
-  vendors: ERPVendorRead[];
-  sales: ERPSaleRead[];
-  purchases: ERPPurchaseRead[];
+const PAGE_SIZE = 20;
+const EMPTY_PAGE = { items: [], total: 0, limit: PAGE_SIZE, offset: 0 };
+
+interface ERPWorkspacePayload {
+  org: OrganizationRead | null;
+  summary: ERPOverviewSummary | null;
+  products: PaginatedResponse<ERPProductRead>;
+  customers: PaginatedResponse<ERPCustomerRead>;
+  vendors: PaginatedResponse<ERPVendorRead>;
+  sales: PaginatedResponse<ERPSaleRead>;
+  purchases: PaginatedResponse<ERPPurchaseRead>;
   departments: ERPDepartmentRead[];
 }
 
-const INITIAL_ERP: ErpBundle = {
-  summary: {
-    products_count: 0,
-    customers_count: 0,
-    vendors_count: 0,
-    sales_count: 0,
-    sales_total: "0.00",
-    purchases_count: 0,
-    purchases_total: "0.00",
-  },
-  products: [],
-  customers: [],
-  vendors: [],
-  sales: [],
-  purchases: [],
-  departments: [],
-};
+export default function ERPPage() {
+  return (
+    <ModuleAccessGuard
+      moduleCode="erp_core"
+      moduleName="ERP Core"
+      permission="erp_core.read"
+      loadingLabel="Loading ERP operations..."
+    >
+      <ERPWorkspaceInner />
+    </ModuleAccessGuard>
+  );
+}
 
-export default function ErpCorePage() {
-  const { activeMembership, hasPermission } = useAuth();
-  const orgId = activeMembership?.organization_id;
+function ERPWorkspaceInner() {
+  const router = useRouter();
+  const { activeOrgId, hasPermission, isModuleEnabled } = useAuth();
+  const toast = useToast();
+  const orgId = activeOrgId ?? "";
+
   const canWrite = hasPermission("erp_core.write");
+  const canViewCost =
+    hasPermission("erp_core.write") || hasPermission("finance.read");
+  const canCreateInvoice =
+    isModuleEnabled("finance") && hasPermission("finance.write");
 
-  const [tab, setTab] = useState<ErpTab>("products");
-  const [search, setSearch] = useState("");
-  const [modalOpen, setModalOpen] = useState<ErpTab | null>(null);
-  const [stockTarget, setStockTarget] = useState<ERPProductRead | null>(null);
-  const [movements, setMovements] = useState<ERPInventoryMovementRead[]>([]);
-  const [submitting, setSubmitting] = useState(false);
-  const [mutationError, setMutationError] = useState<string | null>(null);
+  const [tab, setTab] = useState<ERPTab>("overview");
+  const [datePreset, setDatePreset] = useState<DatePresetKey>("all");
+  const [searchQuery, setSearchQuery] = useState("");
+  const [productTypeFilter, setProductTypeFilter] = useState("");
+  const [customerStatusFilter, setCustomerStatusFilter] = useState("");
+  const [saleStatusFilter, setSaleStatusFilter] = useState("");
+  const [purchaseStatusFilter, setPurchaseStatusFilter] = useState("");
 
-  const { data, loading, error, reload } = useAsyncResource<ErpBundle>(
-    async () => {
-      const q = search.trim() ? `&search=${encodeURIComponent(search.trim())}` : "";
-      const [summary, prodRes, custRes, vendRes, saleRes, purRes, depts] =
-        await Promise.all([
-          apiFetch<ERPOverviewSummary>(`/api/v1/organizations/${orgId}/erp/summary`),
+  const [productsPage, setProductsPage] = useState(1);
+  const [customersPage, setCustomersPage] = useState(1);
+  const [vendorsPage, setVendorsPage] = useState(1);
+  const [salesPage, setSalesPage] = useState(1);
+  const [purchasesPage, setPurchasesPage] = useState(1);
+
+  // Dialog states
+  const [productModalOpen, setProductModalOpen] = useState(false);
+  const [customerModalOpen, setCustomerModalOpen] = useState(false);
+  const [vendorModalTarget, setVendorModalTarget] = useState<
+    ERPVendorRead | "new" | null
+  >(null);
+  const [saleModalOpen, setSaleModalOpen] = useState(false);
+  const [purchaseModalOpen, setPurchaseModalOpen] = useState(false);
+  const [deptModalOpen, setDeptModalOpen] = useState(false);
+
+  // Quick department form
+  const [deptCode, setDeptCode] = useState("");
+  const [deptName, setDeptName] = useState("");
+  const [deptError, setDeptError] = useState<string | null>(null);
+  const [creatingDept, setCreatingDept] = useState(false);
+  const [busyActionId, setBusyActionId] = useState<string | null>(null);
+
+  const dateRange = computeDatePreset(datePreset);
+
+  const { data, loading, error, reload } =
+    useAsyncResource<ERPWorkspacePayload>(
+      async () => {
+        const sumParams = new URLSearchParams();
+        if (dateRange.dateFrom) sumParams.set("date_from", dateRange.dateFrom);
+        if (dateRange.dateTo) sumParams.set("date_to", dateRange.dateTo);
+        const sumQs = sumParams.toString();
+
+        const prodParams = new URLSearchParams({
+          limit: String(PAGE_SIZE),
+          offset: String((productsPage - 1) * PAGE_SIZE),
+        });
+        if (searchQuery.trim()) prodParams.set("search", searchQuery.trim());
+        if (productTypeFilter) prodParams.set("item_type", productTypeFilter);
+
+        const custParams = new URLSearchParams({
+          limit: String(PAGE_SIZE),
+          offset: String((customersPage - 1) * PAGE_SIZE),
+        });
+        if (searchQuery.trim()) custParams.set("search", searchQuery.trim());
+        if (customerStatusFilter) custParams.set("status", customerStatusFilter);
+
+        const vendParams = new URLSearchParams({
+          limit: String(PAGE_SIZE),
+          offset: String((vendorsPage - 1) * PAGE_SIZE),
+        });
+        if (searchQuery.trim()) vendParams.set("search", searchQuery.trim());
+
+        const saleParams = new URLSearchParams({
+          limit: String(PAGE_SIZE),
+          offset: String((salesPage - 1) * PAGE_SIZE),
+        });
+        if (searchQuery.trim()) saleParams.set("search", searchQuery.trim());
+        if (saleStatusFilter) saleParams.set("status", saleStatusFilter);
+
+        const purParams = new URLSearchParams({
+          limit: String(PAGE_SIZE),
+          offset: String((purchasesPage - 1) * PAGE_SIZE),
+        });
+        if (searchQuery.trim()) purParams.set("search", searchQuery.trim());
+        if (purchaseStatusFilter) purParams.set("status", purchaseStatusFilter);
+
+        const [
+          org,
+          summary,
+          products,
+          customers,
+          vendors,
+          sales,
+          purchases,
+          departments,
+        ] = await Promise.all([
+          apiFetch<OrganizationRead>(`/api/v1/organizations/${orgId}`).catch(
+            () => null
+          ),
+          apiFetch<ERPOverviewSummary>(
+            `/api/v1/organizations/${orgId}/erp/summary${
+              sumQs ? `?${sumQs}` : ""
+            }`
+          ),
           apiFetch<PaginatedResponse<ERPProductRead>>(
-            `/api/v1/organizations/${orgId}/erp/products?limit=100${q}`
+            `/api/v1/organizations/${orgId}/erp/products?${prodParams.toString()}`
           ),
           apiFetch<PaginatedResponse<ERPCustomerRead>>(
-            `/api/v1/organizations/${orgId}/erp/customers?limit=100${q}`
+            `/api/v1/organizations/${orgId}/erp/customers?${custParams.toString()}`
           ),
           apiFetch<PaginatedResponse<ERPVendorRead>>(
-            `/api/v1/organizations/${orgId}/erp/vendors?limit=100${q}`
+            `/api/v1/organizations/${orgId}/erp/vendors?${vendParams.toString()}`
           ),
           apiFetch<PaginatedResponse<ERPSaleRead>>(
-            `/api/v1/organizations/${orgId}/erp/sales?limit=100`
+            `/api/v1/organizations/${orgId}/erp/sales?${saleParams.toString()}`
           ),
           apiFetch<PaginatedResponse<ERPPurchaseRead>>(
-            `/api/v1/organizations/${orgId}/erp/purchases?limit=100`
+            `/api/v1/organizations/${orgId}/erp/purchases?${purParams.toString()}`
           ),
           apiFetch<ERPDepartmentRead[]>(
             `/api/v1/organizations/${orgId}/erp/departments`
           ),
         ]);
-      return {
-        summary,
-        products: prodRes.items,
-        customers: custRes.items,
-        vendors: vendRes.items,
-        sales: saleRes.items,
-        purchases: purRes.items,
-        departments: depts,
-      };
-    },
-    INITIAL_ERP,
-    Boolean(orgId),
-    [orgId]
-  );
 
-  const openStockModal = async (product: ERPProductRead) => {
-    if (!orgId) return;
-    setStockTarget(product);
+        return {
+          org,
+          summary,
+          products,
+          customers,
+          vendors,
+          sales,
+          purchases,
+          departments,
+        };
+      },
+      {
+        org: null,
+        summary: null,
+        products: EMPTY_PAGE,
+        customers: EMPTY_PAGE,
+        vendors: EMPTY_PAGE,
+        sales: EMPTY_PAGE,
+        purchases: EMPTY_PAGE,
+        departments: [],
+      },
+      Boolean(orgId),
+      [
+        orgId,
+        datePreset,
+        searchQuery,
+        productTypeFilter,
+        customerStatusFilter,
+        saleStatusFilter,
+        purchaseStatusFilter,
+        productsPage,
+        customersPage,
+        vendorsPage,
+        salesPage,
+        purchasesPage,
+      ]
+    );
+
+  const currency = data.org?.currency ?? "USD";
+
+  const handleGenerateInvoice = async (sale: ERPSaleRead) => {
+    setBusyActionId(sale.id);
     try {
-      const rows = await apiFetch<ERPInventoryMovementRead[]>(
-        `/api/v1/organizations/${orgId}/erp/products/${product.id}/movements`
+      const inv = await apiFetch<FinanceInvoiceRead>(
+        `/api/v1/organizations/${orgId}/erp/sales/${sale.id}/create-invoice`,
+        { method: "POST" }
       );
-      setMovements(rows);
-    } catch {
-      setMovements([]);
-    }
-  };
-
-  const handleCreateSubmit = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (!orgId || !modalOpen) return;
-    const fd = new FormData(e.currentTarget);
-    setSubmitting(true);
-    setMutationError(null);
-    try {
-      if (modalOpen === "products") {
-        await apiFetch(`/api/v1/organizations/${orgId}/erp/products`, {
-          method: "POST",
-          body: JSON.stringify({
-            sku: String(fd.get("sku") || ""),
-            name: String(fd.get("name") || ""),
-            item_type: String(fd.get("item_type") || "product"),
-            category: String(fd.get("category") || "General"),
-            unit_price: String(fd.get("unit_price") || "0.00"),
-            track_inventory: fd.get("track_inventory") === "on",
-            stock_quantity: String(fd.get("stock_quantity") || "0.000"),
-          }),
-        });
-      } else if (modalOpen === "customers") {
-        await apiFetch(`/api/v1/organizations/${orgId}/erp/customers`, {
-          method: "POST",
-          body: JSON.stringify({
-            name: String(fd.get("name") || ""),
-            email: String(fd.get("email") || ""),
-            phone: String(fd.get("phone") || ""),
-            company_name: String(fd.get("company_name") || ""),
-          }),
-        });
-      } else if (modalOpen === "vendors") {
-        await apiFetch(`/api/v1/organizations/${orgId}/erp/vendors`, {
-          method: "POST",
-          body: JSON.stringify({
-            name: String(fd.get("name") || ""),
-            email: String(fd.get("email") || ""),
-            category: String(fd.get("category") || "General"),
-            payment_terms: String(fd.get("payment_terms") || "Net 30"),
-          }),
-        });
-      } else if (modalOpen === "sales") {
-        await apiFetch(`/api/v1/organizations/${orgId}/erp/sales`, {
-          method: "POST",
-          body: JSON.stringify({
-            customer_id: String(fd.get("customer_id") || ""),
-            product_id: String(fd.get("product_id") || "") || null,
-            quantity: String(fd.get("quantity") || "1"),
-            unit_price: String(fd.get("unit_price") || "0.00"),
-            sale_date: String(
-              fd.get("sale_date") || new Date().toISOString().slice(0, 10)
-            ),
-            status: String(fd.get("status") || "confirmed"),
-          }),
-        });
-      } else if (modalOpen === "purchases") {
-        await apiFetch(`/api/v1/organizations/${orgId}/erp/purchases`, {
-          method: "POST",
-          body: JSON.stringify({
-            vendor_id: String(fd.get("vendor_id") || ""),
-            product_id: String(fd.get("product_id") || "") || null,
-            quantity: String(fd.get("quantity") || "1"),
-            unit_cost: String(fd.get("unit_cost") || "0.00"),
-            purchase_date: String(
-              fd.get("purchase_date") || new Date().toISOString().slice(0, 10)
-            ),
-            status: String(fd.get("status") || "received"),
-          }),
-        });
-      } else if (modalOpen === "departments") {
-        await apiFetch(`/api/v1/organizations/${orgId}/erp/departments`, {
-          method: "POST",
-          body: JSON.stringify({
-            code: String(fd.get("code") || "").toUpperCase(),
-            name: String(fd.get("name") || ""),
-          }),
-        });
-      }
-      setModalOpen(null);
-      reload();
+      toast.success(
+        "Invoice generated",
+        `${inv.invoice_number} created from ${sale.reference_number}.`
+      );
+      router.push(`/app/finance/invoices/${inv.id}`);
     } catch (err) {
-      setMutationError(
-        err instanceof ApiClientError ? err.message : "Unable to save ERP record."
+      toast.error(
+        "Invoice creation failed",
+        err instanceof ApiClientError ? err.message : "Could not generate invoice."
       );
     } finally {
-      setSubmitting(false);
+      setBusyActionId(null);
     }
   };
 
-  const handleAdjustStock = async (e: FormEvent<HTMLFormElement>) => {
-    e.preventDefault();
-    if (!orgId || !stockTarget) return;
-    const fd = new FormData(e.currentTarget);
-    setSubmitting(true);
-    setMutationError(null);
+  const handlePurchaseStatus = async (
+    purchase: ERPPurchaseRead,
+    status: "received" | "cancelled"
+  ) => {
+    setBusyActionId(purchase.id);
     try {
       await apiFetch(
-        `/api/v1/organizations/${orgId}/erp/products/${stockTarget.id}/adjust-stock`,
+        `/api/v1/organizations/${orgId}/erp/purchases/${purchase.id}`,
         {
-          method: "POST",
-          body: JSON.stringify({
-            quantity_delta: String(fd.get("quantity_delta") || "0"),
-            notes: String(fd.get("notes") || "Manual adjustment"),
-          }),
+          method: "PATCH",
+          body: JSON.stringify({ status }),
         }
       );
-      setStockTarget(null);
+      toast.success("Purchase updated", `${purchase.reference_number} is now ${status}.`);
       reload();
     } catch (err) {
-      setMutationError(
-        err instanceof ApiClientError ? err.message : "Stock adjustment failed."
+      toast.error(
+        "Update failed",
+        err instanceof ApiClientError ? err.message : "Could not update purchase."
       );
     } finally {
-      setSubmitting(false);
+      setBusyActionId(null);
     }
   };
 
-  const productCols: TableColumn<ERPProductRead>[] = [
+  const handleCreateDept = async (e: FormEvent) => {
+    e.preventDefault();
+    setDeptError(null);
+    setCreatingDept(true);
+    try {
+      await apiFetch(`/api/v1/organizations/${orgId}/erp/departments`, {
+        method: "POST",
+        body: JSON.stringify({
+          code: deptCode.trim().toUpperCase(),
+          name: deptName.trim(),
+        }),
+      });
+      setDeptCode("");
+      setDeptName("");
+      setDeptModalOpen(false);
+      toast.success("Department added", deptName.trim());
+      reload();
+    } catch (err) {
+      setDeptError(
+        err instanceof ApiClientError ? err.message : "Could not add department."
+      );
+    } finally {
+      setCreatingDept(false);
+    }
+  };
+
+  const productColumns: TableColumn<ERPProductRead>[] = [
     {
       key: "sku",
-      header: "SKU",
-      render: (p) => <span className="nbos-mono text-xs">{p.sku}</span>,
-    },
-    {
-      key: "name",
-      header: "Product / Service",
+      header: "Catalog Item",
       render: (p) => (
-        <div>
-          <p className="font-semibold">{p.name}</p>
-          <p className="text-xs text-[var(--nbos-ink-muted)]">{p.category}</p>
-        </div>
-      ),
-    },
-    {
-      key: "type",
-      header: "Type",
-      render: (p) => <Badge tone="neutral">{p.item_type}</Badge>,
-    },
-    {
-      key: "price",
-      header: "Unit Price",
-      align: "right",
-      render: (p) => (
-        <span className="nbos-mono text-xs font-medium">
-          {p.currency} {p.unit_price}
-        </span>
-      ),
-    },
-    {
-      key: "stock",
-      header: "Inventory",
-      align: "right",
-      render: (p) =>
-        p.track_inventory ? (
-          <button
-            type="button"
-            onClick={() => void openStockModal(p)}
-            className="nbos-mono text-xs font-semibold text-[var(--nbos-accent)] hover:underline cursor-pointer"
+        <div className="space-y-0.5">
+          <Link
+            href={`/app/erp/products/${p.id}`}
+            className="nbos-focusable font-semibold text-[var(--nbos-ink-primary)] hover:text-[var(--nbos-accent)]"
           >
-            {p.stock_quantity} units
-          </button>
-        ) : (
-          <span className="text-xs text-[var(--nbos-ink-muted)]">Untracked</span>
-        ),
-    },
-  ];
-
-  const customerCols: TableColumn<ERPCustomerRead>[] = [
-    {
-      key: "code",
-      header: "Code",
-      render: (c) => <span className="nbos-mono text-xs">{c.customer_code}</span>,
-    },
-    {
-      key: "name",
-      header: "Customer",
-      render: (c) => (
-        <div>
-          <p className="font-semibold">{c.name}</p>
-          <p className="text-xs text-[var(--nbos-ink-muted)]">
-            {c.company_name || "Individual"}
+            {p.name}
+          </Link>
+          <p className="nbos-mono text-[11px] text-[var(--nbos-ink-muted)]">
+            {p.sku} · {p.category}
           </p>
         </div>
       ),
     },
     {
-      key: "email",
-      header: "Contact",
-      render: (c) => <span className="text-xs">{c.email || c.phone || "—"}</span>,
+      key: "type",
+      header: "Type / Unit",
+      render: (p) => (
+        <span className="capitalize text-xs text-[var(--nbos-ink-secondary)]">
+          {p.item_type} / {p.unit ?? "unit"}
+        </span>
+      ),
+    },
+    {
+      key: "price",
+      header: "Selling Price",
+      align: "right",
+      render: (p) => (
+        <span className="nbos-mono font-semibold text-[var(--nbos-ink-primary)]">
+          {formatMoney(p.unit_price, p.currency)}
+        </span>
+      ),
+    },
+    ...(canViewCost
+      ? [
+          {
+            key: "cost",
+            header: "Cost Price",
+            align: "right" as const,
+            render: (p: ERPProductRead) => (
+              <span className="nbos-mono text-xs text-[var(--nbos-ink-secondary)]">
+                {p.cost_price !== null && p.cost_price !== undefined
+                  ? formatMoney(p.cost_price, p.currency)
+                  : "—"}
+              </span>
+            ),
+          },
+        ]
+      : []),
+    {
+      key: "stock",
+      header: "Stock Qty",
+      align: "right",
+      render: (p) =>
+        p.track_inventory ? (
+          <span className="nbos-mono text-xs text-[var(--nbos-ink-primary)]">
+            {formatDecimalString(p.stock_quantity, 2)}
+          </span>
+        ) : (
+          <span className="text-xs text-[var(--nbos-ink-muted)]">Service / Untracked</span>
+        ),
     },
     {
       key: "status",
       header: "Status",
-      align: "right",
-      render: (c) => <Badge tone="success">{c.status}</Badge>,
-    },
-  ];
-
-  const vendorCols: TableColumn<ERPVendorRead>[] = [
-    {
-      key: "code",
-      header: "Code",
-      render: (v) => <span className="nbos-mono text-xs">{v.vendor_code}</span>,
-    },
-    {
-      key: "name",
-      header: "Vendor",
-      render: (v) => <span className="font-semibold">{v.name}</span>,
-    },
-    {
-      key: "cat",
-      header: "Category",
-      render: (v) => <span className="text-xs">{v.category}</span>,
-    },
-    {
-      key: "terms",
-      header: "Terms",
-      align: "right",
-      render: (v) => <Badge tone="neutral">{v.payment_terms}</Badge>,
-    },
-  ];
-
-  const saleCols: TableColumn<ERPSaleRead>[] = [
-    {
-      key: "ref",
-      header: "Ref",
-      render: (s) => <span className="nbos-mono text-xs">{s.reference_number}</span>,
-    },
-    {
-      key: "customer",
-      header: "Customer",
-      render: (s) => <span className="font-semibold">{s.customer_name}</span>,
-    },
-    {
-      key: "product",
-      header: "Item",
-      render: (s) => <span className="text-xs">{s.product_name || "Custom line"}</span>,
-    },
-    {
-      key: "status",
-      header: "Status",
-      render: (s) => <Badge tone="accent">{s.status}</Badge>,
-    },
-    {
-      key: "total",
-      header: "Total",
-      align: "right",
-      render: (s) => <span className="nbos-mono font-semibold">{s.total_amount}</span>,
-    },
-  ];
-
-  const purchaseCols: TableColumn<ERPPurchaseRead>[] = [
-    {
-      key: "ref",
-      header: "Ref",
-      render: (p) => <span className="nbos-mono text-xs">{p.reference_number}</span>,
-    },
-    {
-      key: "vendor",
-      header: "Vendor",
-      render: (p) => <span className="font-semibold">{p.vendor_name}</span>,
-    },
-    {
-      key: "product",
-      header: "Item",
-      render: (p) => <span className="text-xs">{p.product_name || "Custom line"}</span>,
-    },
-    {
-      key: "status",
-      header: "Status",
-      render: (p) => <Badge tone="success">{p.status}</Badge>,
-    },
-    {
-      key: "total",
-      header: "Total",
-      align: "right",
-      render: (p) => <span className="nbos-mono font-semibold">{p.total_amount}</span>,
-    },
-  ];
-
-  const deptCols: TableColumn<ERPDepartmentRead>[] = [
-    {
-      key: "code",
-      header: "Code",
-      render: (d) => <span className="nbos-mono text-xs">{d.code}</span>,
-    },
-    {
-      key: "name",
-      header: "Department",
-      render: (d) => <span className="font-semibold">{d.name}</span>,
-    },
-    {
-      key: "active",
-      header: "Status",
-      align: "right",
-      render: (d) => (
-        <Badge tone={d.is_active ? "success" : "neutral"}>
-          {d.is_active ? "Active" : "Inactive"}
+      render: (p) => (
+        <Badge tone={p.is_active ? "success" : "neutral"}>
+          {p.is_active ? "Active" : "Inactive"}
         </Badge>
       ),
     },
   ];
 
-  const activeError = mutationError ?? error;
+  const customerColumns: TableColumn<ERPCustomerRead>[] = [
+    {
+      key: "name",
+      header: "Customer",
+      render: (c) => (
+        <div className="space-y-0.5">
+          <Link
+            href={`/app/erp/customers/${c.id}`}
+            className="nbos-focusable font-semibold text-[var(--nbos-ink-primary)] hover:text-[var(--nbos-accent)]"
+          >
+            {c.name}
+          </Link>
+          <p className="nbos-mono text-[11px] text-[var(--nbos-ink-muted)]">
+            {c.customer_code}
+            {c.company_name ? ` · ${c.company_name}` : ""}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: "contact",
+      header: "Billing Contact",
+      render: (c) => (
+        <div className="text-xs">
+          <p>{c.email || "—"}</p>
+          {c.phone && (
+            <p className="nbos-mono text-[11px] text-[var(--nbos-ink-muted)]">
+              {c.phone}
+            </p>
+          )}
+        </div>
+      ),
+    },
+    {
+      key: "tax",
+      header: "Tax ID",
+      render: (c) => (
+        <span className="nbos-mono text-xs text-[var(--nbos-ink-secondary)]">
+          {c.tax_id || "—"}
+        </span>
+      ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      render: (c) => (
+        <Badge tone={getStatusBadgeTone(c.status)}>{c.status}</Badge>
+      ),
+    },
+    {
+      key: "hub",
+      header: "",
+      align: "right",
+      render: (c) => (
+        <Link href={`/app/erp/customers/${c.id}`}>
+          <Button size="sm" variant="ghost">
+            Customer 360
+          </Button>
+        </Link>
+      ),
+    },
+  ];
+
+  const vendorColumns: TableColumn<ERPVendorRead>[] = [
+    {
+      key: "name",
+      header: "Vendor",
+      render: (v) => (
+        <div>
+          <p className="font-semibold text-[var(--nbos-ink-primary)]">{v.name}</p>
+          <p className="nbos-mono text-[11px] text-[var(--nbos-ink-muted)]">
+            {v.vendor_code} · {v.category}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: "contact",
+      header: "Contact",
+      render: (v) => (
+        <div className="text-xs">
+          <p>{v.email || "—"}</p>
+          <p className="nbos-mono text-[11px] text-[var(--nbos-ink-muted)]">
+            {v.phone || "—"}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: "terms",
+      header: "Payment Terms",
+      render: (v) => v.payment_terms,
+    },
+    {
+      key: "status",
+      header: "Status",
+      render: (v) => (
+        <Badge tone={getStatusBadgeTone(v.status)}>{v.status}</Badge>
+      ),
+    },
+    {
+      key: "actions",
+      header: "",
+      align: "right",
+      render: (v) =>
+        canWrite ? (
+          <Button
+            size="sm"
+            variant="ghost"
+            onClick={() => setVendorModalTarget(v)}
+          >
+            Edit
+          </Button>
+        ) : null,
+    },
+  ];
+
+  const saleColumns: TableColumn<ERPSaleRead>[] = [
+    {
+      key: "ref",
+      header: "Reference",
+      render: (s) => (
+        <div>
+          <Link
+            href={`/app/erp/sales/${s.id}`}
+            className="nbos-mono nbos-focusable font-semibold text-[var(--nbos-ink-primary)] hover:text-[var(--nbos-accent)]"
+          >
+            {s.reference_number}
+          </Link>
+          <p className="nbos-mono text-[11px] text-[var(--nbos-ink-muted)]">
+            {formatDisplayDate(s.sale_date)}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: "customer",
+      header: "Customer",
+      render: (s) => (
+        <Link
+          href={`/app/erp/customers/${s.customer_id}`}
+          className="text-xs font-medium text-[var(--nbos-accent)] hover:underline"
+        >
+          {s.customer_name}
+        </Link>
+      ),
+    },
+    {
+      key: "product",
+      header: "Item / Qty",
+      render: (s) => (
+        <span className="text-xs text-[var(--nbos-ink-secondary)]">
+          {s.product_name ?? "Custom service"} × {formatDecimalString(s.quantity, 2)}
+        </span>
+      ),
+    },
+    {
+      key: "total",
+      header: "Total",
+      align: "right",
+      render: (s) => (
+        <span className="nbos-mono font-semibold text-[var(--nbos-ink-primary)]">
+          {formatMoney(s.total_amount, currency)}
+        </span>
+      ),
+    },
+    {
+      key: "status",
+      header: "Operational / Billing",
+      render: (s) => (
+        <div className="flex flex-wrap gap-1">
+          <Badge tone={getStatusBadgeTone(s.status)}>{s.status}</Badge>
+          <Badge tone={getStatusBadgeTone(s.financial_status)}>
+            {s.financial_status}
+          </Badge>
+        </div>
+      ),
+    },
+    {
+      key: "actions",
+      header: "",
+      align: "right",
+      render: (s) =>
+        canCreateInvoice &&
+        s.status !== "cancelled" &&
+        s.financial_status === "unbilled" ? (
+          <Button
+            size="sm"
+            variant="secondary"
+            loading={busyActionId === s.id}
+            onClick={() => void handleGenerateInvoice(s)}
+          >
+            Generate Invoice
+          </Button>
+        ) : null,
+    },
+  ];
+
+  const purchaseColumns: TableColumn<ERPPurchaseRead>[] = [
+    {
+      key: "ref",
+      header: "Reference",
+      render: (p) => (
+        <div>
+          <span className="nbos-mono font-semibold text-[var(--nbos-ink-primary)]">
+            {p.reference_number}
+          </span>
+          <p className="nbos-mono text-[11px] text-[var(--nbos-ink-muted)]">
+            {formatDisplayDate(p.purchase_date)}
+          </p>
+        </div>
+      ),
+    },
+    {
+      key: "vendor",
+      header: "Vendor",
+      render: (p) => p.vendor_name,
+    },
+    {
+      key: "item",
+      header: "Item / Qty",
+      render: (p) => (
+        <span className="text-xs text-[var(--nbos-ink-secondary)]">
+          {p.product_name ?? "Procurement item"} ×{" "}
+          {formatDecimalString(p.quantity, 2)}
+        </span>
+      ),
+    },
+    {
+      key: "total",
+      header: "Total Cost",
+      align: "right",
+      render: (p) => (
+        <span className="nbos-mono font-semibold text-[var(--nbos-ink-primary)]">
+          {formatMoney(p.total_amount, currency)}
+        </span>
+      ),
+    },
+    {
+      key: "status",
+      header: "Status",
+      render: (p) => (
+        <Badge tone={getStatusBadgeTone(p.status)}>{p.status}</Badge>
+      ),
+    },
+    {
+      key: "actions",
+      header: "",
+      align: "right",
+      render: (p) =>
+        canWrite && p.status === "draft" ? (
+          <div className="flex justify-end gap-1">
+            <Button
+              size="sm"
+              variant="secondary"
+              loading={busyActionId === p.id}
+              onClick={() => void handlePurchaseStatus(p, "received")}
+            >
+              Mark Received
+            </Button>
+            <Button
+              size="sm"
+              variant="ghost"
+              loading={busyActionId === p.id}
+              onClick={() => void handlePurchaseStatus(p, "cancelled")}
+            >
+              Cancel
+            </Button>
+          </div>
+        ) : null,
+    },
+  ];
+
+  const summary = data.summary;
+  const tabDefs: { id: ERPTab; label: string; count?: number }[] = [
+    { id: "overview", label: "Overview" },
+    { id: "customers", label: "Customers", count: data.customers.total },
+    { id: "products", label: "Products", count: data.products.total },
+    { id: "sales", label: "Sales", count: data.sales.total },
+    { id: "purchases", label: "Purchases", count: data.purchases.total },
+    { id: "vendors", label: "Vendors", count: data.vendors.total },
+    {
+      id: "departments",
+      label: "Departments",
+      count: data.departments.length,
+    },
+  ];
 
   return (
     <AppShell
-      title="ERP Core"
-      subtitle="Canonical products, inventory ledger, customers, vendors, and operational trade records."
+      title="ERP Core & Operations"
+      subtitle="Manage canonical customer accounts, catalog products & services, sales orders, procurement, and departments."
       actions={
-        canWrite ? (
-          <Button size="sm" onClick={() => setModalOpen(tab)}>
-            <Plus className="h-4 w-4" />
-            New {tab.slice(0, -1)}
-          </Button>
-        ) : null
+        <div className="flex flex-wrap items-center gap-2">
+          <Select
+            aria-label="ERP metrics period"
+            value={datePreset}
+            onChange={(e) => setDatePreset(e.target.value as DatePresetKey)}
+            className="h-9 !w-auto min-w-[140px]"
+          >
+            <option value="all">All time</option>
+            <option value="30d">Last 30 days</option>
+            <option value="month">This month</option>
+            <option value="qtd">Quarter to date</option>
+          </Select>
+          {canWrite && (
+            <>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => setCustomerModalOpen(true)}
+              >
+                New customer
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => setProductModalOpen(true)}
+              >
+                New product
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                onClick={() => setPurchaseModalOpen(true)}
+              >
+                Record purchase
+              </Button>
+              <Button size="sm" onClick={() => setSaleModalOpen(true)}>
+                <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                Record sale
+              </Button>
+            </>
+          )}
+        </div>
       }
     >
       <div className="space-y-6">
-        {activeError && (
-          <ErrorState title="ERP operation error" message={activeError} onRetry={reload} />
-        )}
 
-        <MetricStrip
-          columnsClass="sm:grid-cols-5"
-          items={[
-            { label: "Catalog Items", value: data.summary.products_count },
-            { label: "Customers", value: data.summary.customers_count },
-            { label: "Vendors", value: data.summary.vendors_count },
-            {
-              label: "Sales Total",
-              value: data.summary.sales_total,
-              tone: "accent",
-            },
-            {
-              label: "Purchases Total",
-              value: data.summary.purchases_total,
-            },
-          ]}
+      {error && (
+        <ErrorState
+          title="Unable to load ERP Core"
+          message={error}
+          onRetry={reload}
         />
+      )}
 
-        <div className="flex flex-col justify-between gap-3 rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-3 lg:flex-row lg:items-center">
-          <div className="inline-flex flex-wrap gap-1 rounded-[var(--nbos-radius-sm)] bg-[var(--nbos-surface-2)] p-1">
-            {(
-              [
-                ["products", "Products & Services"],
-                ["customers", "Customers"],
-                ["vendors", "Vendors"],
-                ["sales", "Sales"],
-                ["purchases", "Purchases"],
-                ["departments", "Departments"],
-              ] as const
-            ).map(([code, label]) => (
-              <button
-                key={code}
-                type="button"
-                onClick={() => setTab(code)}
-                className={`nbos-focusable rounded-[var(--nbos-radius-sm)] px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
-                  tab === code
-                    ? "bg-[var(--nbos-surface-1)] text-[var(--nbos-ink-primary)] shadow-[0_1px_2px_rgba(17,19,24,0.06)]"
-                    : "text-[var(--nbos-ink-secondary)] hover:text-[var(--nbos-ink-primary)]"
-                }`}
+      {loading && !summary ? (
+        <LoadingState label="Loading ERP Core records..." />
+      ) : (
+        <>
+          <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-5">
+            <TintedMetricCard
+              tint="ice"
+              label="Canonical Customers"
+              value={summary?.customers_count ?? 0}
+              sublabel={`${summary?.active_customers_count ?? 0} active accounts`}
+              icon={<Users className="h-4 w-4" aria-hidden="true" />}
+            />
+            <TintedMetricCard
+              tint="sage"
+              label="Catalog Items"
+              value={summary?.products_count ?? 0}
+              sublabel={`${summary?.active_products_count ?? 0} active SKUs`}
+              icon={<Package className="h-4 w-4" aria-hidden="true" />}
+            />
+            <TintedMetricCard
+              tint="sand"
+              label="Recorded Sales"
+              value={formatMoney(summary?.sales_total, currency)}
+              sublabel={`${summary?.sales_count ?? 0} orders · ${
+                summary?.unbilled_sales_count ?? 0
+              } unbilled`}
+              icon={<Receipt className="h-4 w-4" aria-hidden="true" />}
+            />
+            <TintedMetricCard
+              tint="neutral"
+              label="Procurement Spend"
+              value={formatMoney(summary?.purchases_total, currency)}
+              sublabel={`${summary?.purchases_count ?? 0} purchases`}
+              icon={<ShoppingCart className="h-4 w-4" aria-hidden="true" />}
+            />
+            <TintedMetricCard
+              tint="slate"
+              label="Vendors & Units"
+              value={summary?.vendors_count ?? 0}
+              sublabel={`${data.departments.length} departments`}
+              icon={<Truck className="h-4 w-4" aria-hidden="true" />}
+            />
+          </div>
+
+          <nav
+            aria-label="ERP Core sections"
+            className="flex flex-wrap gap-1 rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-2)] p-1"
+          >
+            {tabDefs.map((t) => {
+              const active = tab === t.id;
+              return (
+                <button
+                  key={t.id}
+                  type="button"
+                  aria-pressed={active}
+                  onClick={() => setTab(t.id)}
+                  className={`nbos-focusable inline-flex items-center gap-1.5 rounded-[var(--nbos-radius-sm)] px-3 py-1.5 text-xs font-semibold transition-colors cursor-pointer ${
+                    active
+                      ? "bg-[var(--nbos-surface-1)] text-[var(--nbos-ink-primary)] shadow-[var(--nbos-shadow-card)]"
+                      : "text-[var(--nbos-ink-muted)] hover:text-[var(--nbos-ink-primary)]"
+                  }`}
+                >
+                  <span>{t.label}</span>
+                  {typeof t.count === "number" && (
+                    <span
+                      aria-hidden="true"
+                      className="nbos-mono rounded bg-[var(--nbos-surface-2)] px-1.5 py-0.5 text-[10px] text-[var(--nbos-ink-muted)]"
+                    >
+                      {t.count}
+                    </span>
+                  )}
+                </button>
+              );
+            })}
+          </nav>
+
+          {tab === "overview" && (
+            <div className="grid gap-6 lg:grid-cols-2">
+              <PagePanel
+                title="Unbilled & Active Sales"
+                subtitle="Recent customer orders ready for fulfillment or invoice handoff"
+                action={
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setTab("sales")}
+                  >
+                    View all sales
+                  </Button>
+                }
               >
-                {label}
-              </button>
-            ))}
-          </div>
+                {data.sales.items.length === 0 ? (
+                  <EmptyState
+                    title="No sales recorded yet"
+                    description="Record an order for any canonical ERP or CRM-converted customer."
+                  />
+                ) : (
+                  <div className="space-y-2.5">
+                    {data.sales.items.slice(0, 6).map((s) => (
+                      <div
+                        key={s.id}
+                        className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-subtle)] px-3.5 py-2.5 text-xs"
+                      >
+                        <div>
+                          <Link
+                            href={`/app/erp/sales/${s.id}`}
+                            className="nbos-mono font-semibold text-[var(--nbos-ink-primary)] hover:text-[var(--nbos-accent)]"
+                          >
+                            {s.reference_number}
+                          </Link>
+                          <p className="text-[11px] text-[var(--nbos-ink-muted)]">
+                            {s.customer_name} ·{" "}
+                            {s.product_name ?? "Custom service"}
+                          </p>
+                        </div>
+                        <div className="flex items-center gap-2">
+                          <span className="nbos-mono font-semibold">
+                            {formatMoney(s.total_amount, currency)}
+                          </span>
+                          <Badge tone={getStatusBadgeTone(s.financial_status)}>
+                            {s.financial_status}
+                          </Badge>
+                        </div>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </PagePanel>
 
-          <div className="flex items-center gap-2">
-            <div className="relative">
-              <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-[var(--nbos-ink-muted)]" />
-              <Input
-                placeholder="Search catalog, customers, vendors..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter") reload();
-                }}
-                className="h-8 w-56 pl-8 text-xs"
-              />
+              <PagePanel
+                title="Recent Canonical Customers"
+                subtitle="Shared customer identity across CRM, ERP operations, and Finance billing"
+                action={
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setTab("customers")}
+                  >
+                    Customer directory
+                  </Button>
+                }
+              >
+                {data.customers.items.length === 0 ? (
+                  <EmptyState
+                    title="No customers added yet"
+                    description="Create a customer here or convert a qualified lead inside CRM."
+                  />
+                ) : (
+                  <div className="space-y-2.5">
+                    {data.customers.items.slice(0, 6).map((c) => (
+                      <div
+                        key={c.id}
+                        className="flex items-center justify-between gap-3 rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-subtle)] px-3.5 py-2.5 text-xs"
+                      >
+                        <div>
+                          <Link
+                            href={`/app/erp/customers/${c.id}`}
+                            className="font-semibold text-[var(--nbos-ink-primary)] hover:text-[var(--nbos-accent)]"
+                          >
+                            {c.name}
+                          </Link>
+                          <p className="nbos-mono text-[11px] text-[var(--nbos-ink-muted)]">
+                            {c.customer_code}
+                            {c.email ? ` · ${c.email}` : ""}
+                          </p>
+                        </div>
+                        <Link href={`/app/erp/customers/${c.id}`}>
+                          <Button size="sm" variant="ghost">
+                            Open 360
+                          </Button>
+                        </Link>
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </PagePanel>
             </div>
-            <Button variant="secondary" size="sm" onClick={reload}>
-              Search
-            </Button>
-          </div>
-        </div>
+          )}
 
-        {loading ? (
-          <LoadingState />
-        ) : tab === "products" ? (
-          <DataTable columns={productCols} rows={data.products} rowKey={(r) => r.id} />
-        ) : tab === "customers" ? (
-          <DataTable columns={customerCols} rows={data.customers} rowKey={(r) => r.id} />
-        ) : tab === "vendors" ? (
-          <DataTable columns={vendorCols} rows={data.vendors} rowKey={(r) => r.id} />
-        ) : tab === "sales" ? (
-          <DataTable columns={saleCols} rows={data.sales} rowKey={(r) => r.id} />
-        ) : tab === "purchases" ? (
-          <DataTable columns={purchaseCols} rows={data.purchases} rowKey={(r) => r.id} />
-        ) : (
-          <DataTable columns={deptCols} rows={data.departments} rowKey={(r) => r.id} />
-        )}
-      </div>
-
-      {/* Creation Modal */}
-      <Dialog
-        open={Boolean(modalOpen)}
-        title={`Create ${modalOpen ? modalOpen.slice(0, -1) : "record"}`}
-        onClose={() => setModalOpen(null)}
-      >
-        <form onSubmit={(e) => void handleCreateSubmit(e)} className="space-y-4">
-          {modalOpen === "products" && (
-            <>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <FormField label="SKU" htmlFor="p-sku" required>
-                  <Input id="p-sku" name="sku" required placeholder="HW-100" />
-                </FormField>
-                <FormField label="Item Type" htmlFor="p-type">
-                  <Select id="p-type" name="item_type" defaultValue="product">
-                    <option value="product">Product</option>
-                    <option value="service">Service</option>
-                  </Select>
-                </FormField>
-              </div>
-              <FormField label="Name" htmlFor="p-name" required>
-                <Input id="p-name" name="name" required />
-              </FormField>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <FormField label="Category" htmlFor="p-cat">
-                  <Input id="p-cat" name="category" defaultValue="General" />
-                </FormField>
-                <FormField label="Unit Price" htmlFor="p-price" required>
-                  <Input
-                    id="p-price"
-                    name="unit_price"
-                    type="number"
-                    step="0.01"
-                    required
+          {tab === "products" && (
+            <PagePanel
+              title="Products & Services Catalog"
+              subtitle="Pricing, SKU metadata, inventory quantities, and cost visibility by permission"
+            >
+              <div className="mb-4 flex flex-wrap items-center gap-3">
+                <div className="min-w-[220px] flex-1">
+                  <SearchField
+                    aria-label="Search products"
+                    placeholder="Search by SKU or product name..."
+                    value={searchQuery}
+                    onChange={(value) => {
+                      setProductsPage(1);
+                      setSearchQuery(value);
+                    }}
+                    onClear={() => {
+                      setProductsPage(1);
+                      setSearchQuery("");
+                    }}
                   />
-                </FormField>
+                </div>
+                <Select
+                  aria-label="Filter catalog by type"
+                  value={productTypeFilter}
+                  onChange={(e) => {
+                    setProductsPage(1);
+                    setProductTypeFilter(e.target.value);
+                  }}
+                  className="h-9 !w-auto min-w-[140px]"
+                >
+                  <option value="">All types</option>
+                  <option value="product">Products</option>
+                  <option value="service">Services</option>
+                </Select>
               </div>
-              <label className="flex items-center gap-2 text-xs">
-                <input type="checkbox" name="track_inventory" />
-                Track physical inventory quantity
-              </label>
-              <FormField label="Opening Stock (if tracked)" htmlFor="p-stock">
-                <Input
-                  id="p-stock"
-                  name="stock_quantity"
-                  type="number"
-                  step="0.001"
-                  defaultValue="0"
+              <DataTable
+                rows={data.products.items}
+                columns={productColumns}
+                rowKey={(p) => p.id}
+                emptyTitle="No catalog items found"
+                emptyDescription="Add a product or service to streamline sales order and invoice line items."
+              />
+              <Pagination
+                page={productsPage}
+                totalPages={Math.max(
+                  1,
+                  Math.ceil(data.products.total / PAGE_SIZE)
+                )}
+                totalItems={data.products.total}
+                pageSize={PAGE_SIZE}
+                onPageChange={setProductsPage}
+              />
+            </PagePanel>
+          )}
+
+          {tab === "customers" && (
+            <PagePanel
+              title="Canonical Customer Directory"
+              subtitle="Single customer identity shared by CRM, ERP sales, and Finance invoicing"
+            >
+              <div className="mb-4 flex flex-wrap items-center gap-3">
+                <div className="min-w-[220px] flex-1">
+                  <SearchField
+                    aria-label="Search customers"
+                    placeholder="Search customers by name, code, or email..."
+                    value={searchQuery}
+                    onChange={(value) => {
+                      setCustomersPage(1);
+                      setSearchQuery(value);
+                    }}
+                    onClear={() => {
+                      setCustomersPage(1);
+                      setSearchQuery("");
+                    }}
+                  />
+                </div>
+                <Select
+                  aria-label="Filter customers by status"
+                  value={customerStatusFilter}
+                  onChange={(e) => {
+                    setCustomersPage(1);
+                    setCustomerStatusFilter(e.target.value);
+                  }}
+                  className="h-9 !w-auto min-w-[140px]"
+                >
+                  <option value="">All statuses</option>
+                  <option value="active">Active</option>
+                  <option value="inactive">Inactive</option>
+                </Select>
+              </div>
+              <DataTable
+                rows={data.customers.items}
+                columns={customerColumns}
+                rowKey={(c) => c.id}
+                emptyTitle="No matching customers"
+                emptyDescription="Create a customer directly or convert a CRM lead."
+              />
+              <Pagination
+                page={customersPage}
+                totalPages={Math.max(
+                  1,
+                  Math.ceil(data.customers.total / PAGE_SIZE)
+                )}
+                totalItems={data.customers.total}
+                pageSize={PAGE_SIZE}
+                onPageChange={setCustomersPage}
+              />
+            </PagePanel>
+          )}
+
+          {tab === "vendors" && (
+            <PagePanel
+              title="Vendors & Suppliers"
+              subtitle="Manage external suppliers and procurement payment terms"
+              action={
+                canWrite ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setVendorModalTarget("new")}
+                  >
+                    New vendor
+                  </Button>
+                ) : null
+              }
+            >
+              <div className="mb-4 flex flex-wrap items-center gap-3">
+                <div className="min-w-[220px] flex-1">
+                  <SearchField
+                    aria-label="Search vendors"
+                    placeholder="Search vendors..."
+                    value={searchQuery}
+                    onChange={(value) => {
+                      setVendorsPage(1);
+                      setSearchQuery(value);
+                    }}
+                    onClear={() => {
+                      setVendorsPage(1);
+                      setSearchQuery("");
+                    }}
+                  />
+                </div>
+              </div>
+              <DataTable
+                rows={data.vendors.items}
+                columns={vendorColumns}
+                rowKey={(v) => v.id}
+                emptyTitle="No vendors registered"
+                emptyDescription="Register a vendor to start tracking purchase orders."
+              />
+              <Pagination
+                page={vendorsPage}
+                totalPages={Math.max(
+                  1,
+                  Math.ceil(data.vendors.total / PAGE_SIZE)
+                )}
+                totalItems={data.vendors.total}
+                pageSize={PAGE_SIZE}
+                onPageChange={setVendorsPage}
+              />
+            </PagePanel>
+          )}
+
+          {tab === "sales" && (
+            <PagePanel
+              title="Operational Sales Orders"
+              subtitle="Validated operational workflow (Draft -> Confirmed -> Fulfilled) with one-click invoice handoff"
+            >
+              <div className="mb-4 flex flex-wrap items-center gap-3">
+                <div className="min-w-[220px] flex-1">
+                  <SearchField
+                    aria-label="Search sales"
+                    placeholder="Search sales by reference number..."
+                    value={searchQuery}
+                    onChange={(value) => {
+                      setSalesPage(1);
+                      setSearchQuery(value);
+                    }}
+                    onClear={() => {
+                      setSalesPage(1);
+                      setSearchQuery("");
+                    }}
+                  />
+                </div>
+                <Select
+                  aria-label="Filter sales by status"
+                  value={saleStatusFilter}
+                  onChange={(e) => {
+                    setSalesPage(1);
+                    setSaleStatusFilter(e.target.value);
+                  }}
+                  className="h-9 !w-auto min-w-[140px]"
+                >
+                  <option value="">All statuses</option>
+                  <option value="draft">Draft</option>
+                  <option value="confirmed">Confirmed</option>
+                  <option value="fulfilled">Fulfilled</option>
+                  <option value="cancelled">Cancelled</option>
+                </Select>
+              </div>
+              <DataTable
+                rows={data.sales.items}
+                columns={saleColumns}
+                rowKey={(s) => s.id}
+                emptyTitle="No sales match filters"
+                emptyDescription="Record a sale to track fulfillment and invoicing."
+              />
+              <Pagination
+                page={salesPage}
+                totalPages={Math.max(
+                  1,
+                  Math.ceil(data.sales.total / PAGE_SIZE)
+                )}
+                totalItems={data.sales.total}
+                pageSize={PAGE_SIZE}
+                onPageChange={setSalesPage}
+              />
+            </PagePanel>
+          )}
+
+          {tab === "purchases" && (
+            <PagePanel
+              title="Procurement & Purchase Orders"
+              subtitle="Track vendor procurement, receipt confirmations, and restock movements"
+            >
+              <div className="mb-4 flex flex-wrap items-center gap-3">
+                <div className="min-w-[220px] flex-1">
+                  <SearchField
+                    aria-label="Search purchases"
+                    placeholder="Search purchases by reference number..."
+                    value={searchQuery}
+                    onChange={(value) => {
+                      setPurchasesPage(1);
+                      setSearchQuery(value);
+                    }}
+                    onClear={() => {
+                      setPurchasesPage(1);
+                      setSearchQuery("");
+                    }}
+                  />
+                </div>
+                <Select
+                  aria-label="Filter purchases by status"
+                  value={purchaseStatusFilter}
+                  onChange={(e) => {
+                    setPurchasesPage(1);
+                    setPurchaseStatusFilter(e.target.value);
+                  }}
+                  className="h-9 !w-auto min-w-[140px]"
+                >
+                  <option value="">All statuses</option>
+                  <option value="draft">Draft</option>
+                  <option value="received">Received</option>
+                  <option value="cancelled">Cancelled</option>
+                </Select>
+              </div>
+              <DataTable
+                rows={data.purchases.items}
+                columns={purchaseColumns}
+                rowKey={(p) => p.id}
+                emptyTitle="No purchases recorded"
+                emptyDescription="Record a vendor purchase to update inventory or procurement spend."
+              />
+              <Pagination
+                page={purchasesPage}
+                totalPages={Math.max(
+                  1,
+                  Math.ceil(data.purchases.total / PAGE_SIZE)
+                )}
+                totalItems={data.purchases.total}
+                pageSize={PAGE_SIZE}
+                onPageChange={setPurchasesPage}
+              />
+            </PagePanel>
+          )}
+
+          {tab === "departments" && (
+            <PagePanel
+              title="Operational Departments"
+              subtitle="Internal cost centers associated with ERP sales and purchases"
+              action={
+                canWrite ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setDeptModalOpen(true)}
+                  >
+                    New department
+                  </Button>
+                ) : null
+              }
+            >
+              {data.departments.length === 0 ? (
+                <EmptyState
+                  icon={<Building2 className="h-5 w-5" aria-hidden="true" />}
+                  title="No departments configured"
+                  description="Add operational departments such as Sales, Production, or Procurement."
                 />
-              </FormField>
-            </>
-          )}
-
-          {modalOpen === "customers" && (
-            <>
-              <FormField label="Customer Name" htmlFor="c-name" required>
-                <Input id="c-name" name="name" required />
-              </FormField>
-              <FormField label="Company" htmlFor="c-comp">
-                <Input id="c-comp" name="company_name" />
-              </FormField>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <FormField label="Email" htmlFor="c-email">
-                  <Input id="c-email" name="email" type="email" />
-                </FormField>
-                <FormField label="Phone" htmlFor="c-phone">
-                  <Input id="c-phone" name="phone" />
-                </FormField>
-              </div>
-            </>
-          )}
-
-          {modalOpen === "vendors" && (
-            <>
-              <FormField label="Vendor Name" htmlFor="v-name" required>
-                <Input id="v-name" name="name" required />
-              </FormField>
-              <div className="grid gap-3 sm:grid-cols-2">
-                <FormField label="Email" htmlFor="v-email">
-                  <Input id="v-email" name="email" type="email" />
-                </FormField>
-                <FormField label="Category" htmlFor="v-cat">
-                  <Input id="v-cat" name="category" defaultValue="General" />
-                </FormField>
-              </div>
-              <FormField label="Payment Terms" htmlFor="v-terms">
-                <Input id="v-terms" name="payment_terms" defaultValue="Net 30" />
-              </FormField>
-            </>
-          )}
-
-          {modalOpen === "sales" && (
-            <>
-              <FormField label="Customer" htmlFor="s-cust" required>
-                <Select id="s-cust" name="customer_id" required>
-                  <option value="">Select customer...</option>
-                  {data.customers.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name} ({c.customer_code})
-                    </option>
+              ) : (
+                <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+                  {data.departments.map((d) => (
+                    <div
+                      key={d.id}
+                      className="flex items-center justify-between rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-4"
+                    >
+                      <div>
+                        <p className="text-sm font-bold text-[var(--nbos-ink-primary)]">
+                          {d.name}
+                        </p>
+                        <p className="nbos-mono mt-0.5 text-xs text-[var(--nbos-ink-muted)]">
+                          {d.code}
+                        </p>
+                      </div>
+                      <Badge tone={d.is_active ? "success" : "neutral"}>
+                        {d.is_active ? "Active" : "Inactive"}
+                      </Badge>
+                    </div>
                   ))}
-                </Select>
-              </FormField>
-              <FormField label="Product / Service" htmlFor="s-prod">
-                <Select id="s-prod" name="product_id">
-                  <option value="">Custom line</option>
-                  {data.products.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.sku})
-                    </option>
-                  ))}
-                </Select>
-              </FormField>
-              <div className="grid gap-3 sm:grid-cols-3">
-                <FormField label="Quantity" htmlFor="s-qty" required>
-                  <Input
-                    id="s-qty"
-                    name="quantity"
-                    type="number"
-                    step="0.001"
-                    defaultValue="1"
-                    required
-                  />
-                </FormField>
-                <FormField label="Unit Price" htmlFor="s-price" required>
-                  <Input
-                    id="s-price"
-                    name="unit_price"
-                    type="number"
-                    step="0.01"
-                    required
-                  />
-                </FormField>
-                <FormField label="Date" htmlFor="s-date" required>
-                  <Input
-                    id="s-date"
-                    name="sale_date"
-                    type="date"
-                    defaultValue={new Date().toISOString().slice(0, 10)}
-                    required
-                  />
-                </FormField>
-              </div>
-            </>
+                </div>
+              )}
+            </PagePanel>
           )}
+        </>
+      )}
 
-          {modalOpen === "purchases" && (
-            <>
-              <FormField label="Vendor" htmlFor="pur-v" required>
-                <Select id="pur-v" name="vendor_id" required>
-                  <option value="">Select vendor...</option>
-                  {data.vendors.map((v) => (
-                    <option key={v.id} value={v.id}>
-                      {v.name} ({v.vendor_code})
-                    </option>
-                  ))}
-                </Select>
-              </FormField>
-              <FormField label="Product" htmlFor="pur-p">
-                <Select id="pur-p" name="product_id">
-                  <option value="">Custom line</option>
-                  {data.products.map((p) => (
-                    <option key={p.id} value={p.id}>
-                      {p.name} ({p.sku})
-                    </option>
-                  ))}
-                </Select>
-              </FormField>
-              <div className="grid gap-3 sm:grid-cols-3">
-                <FormField label="Quantity" htmlFor="pur-qty" required>
-                  <Input
-                    id="pur-qty"
-                    name="quantity"
-                    type="number"
-                    step="0.001"
-                    defaultValue="1"
-                    required
-                  />
-                </FormField>
-                <FormField label="Unit Cost" htmlFor="pur-cost" required>
-                  <Input
-                    id="pur-cost"
-                    name="unit_cost"
-                    type="number"
-                    step="0.01"
-                    required
-                  />
-                </FormField>
-                <FormField label="Date" htmlFor="pur-date" required>
-                  <Input
-                    id="pur-date"
-                    name="purchase_date"
-                    type="date"
-                    defaultValue={new Date().toISOString().slice(0, 10)}
-                    required
-                  />
-                </FormField>
-              </div>
-            </>
-          )}
+      {/* Dialogs */}
+      <CreateProductDialog
+        open={productModalOpen}
+        orgId={orgId}
+        defaultCurrency={currency}
+        canViewCost={canViewCost}
+        onClose={() => setProductModalOpen(false)}
+        onCreated={reload}
+      />
+      <CreateCustomerDialog
+        open={customerModalOpen}
+        orgId={orgId}
+        onClose={() => setCustomerModalOpen(false)}
+        onCreated={reload}
+      />
+      {vendorModalTarget !== null && (
+        <VendorFormDialog
+          open={vendorModalTarget !== null}
+          orgId={orgId}
+          vendor={vendorModalTarget === "new" ? null : vendorModalTarget}
+          onClose={() => setVendorModalTarget(null)}
+          onSaved={reload}
+        />
+      )}
+      <CreateSaleDialog
+        open={saleModalOpen}
+        orgId={orgId}
+        customers={data.customers.items}
+        products={data.products.items}
+        onClose={() => setSaleModalOpen(false)}
+        onCreated={reload}
+      />
+      <CreatePurchaseDialog
+        open={purchaseModalOpen}
+        orgId={orgId}
+        vendors={data.vendors.items}
+        products={data.products.items}
+        onClose={() => setPurchaseModalOpen(false)}
+        onCreated={reload}
+      />
 
-          {modalOpen === "departments" && (
-            <>
-              <FormField label="Department Code" htmlFor="d-code" required>
-                <Input id="d-code" name="code" required placeholder="OPS" />
-              </FormField>
-              <FormField label="Department Name" htmlFor="d-name" required>
-                <Input id="d-name" name="name" required placeholder="Operations" />
-              </FormField>
-            </>
-          )}
-
-          <div className="flex justify-end gap-2 pt-2">
-            <Button variant="secondary" onClick={() => setModalOpen(null)}>
+      <Dialog
+        open={deptModalOpen}
+        onClose={() => setDeptModalOpen(false)}
+        title="New Department"
+      >
+        <form onSubmit={handleCreateDept} className="space-y-4">
+          <FormField
+            label="Department code"
+            htmlFor="dept-code"
+            hint="Uppercase letters, digits, _ or -"
+            required
+          >
+            <Input
+              id="dept-code"
+              value={deptCode}
+              onChange={(e) => setDeptCode(e.target.value)}
+              placeholder="OPS"
+              required
+            />
+          </FormField>
+          <FormField label="Department name" htmlFor="dept-name" required>
+            <Input
+              id="dept-name"
+              value={deptName}
+              onChange={(e) => setDeptName(e.target.value)}
+              placeholder="Operations & Fulfillment"
+              required
+            />
+          </FormField>
+          <ValidationMessage message={deptError ?? undefined} />
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setDeptModalOpen(false)}
+            >
               Cancel
             </Button>
-            <Button type="submit" loading={submitting}>
-              Save record
+            <Button type="submit" loading={creatingDept}>
+              Add department
             </Button>
           </div>
         </form>
       </Dialog>
-
-      {/* Stock Adjustment & Movement History Dialog */}
-      <Dialog
-        open={Boolean(stockTarget)}
-        title={`Inventory: ${stockTarget?.name ?? ""}`}
-        description={`Current stock: ${stockTarget?.stock_quantity ?? "0"} units`}
-        onClose={() => setStockTarget(null)}
-      >
-        <div className="space-y-4">
-          {canWrite && (
-            <form
-              onSubmit={(e) => void handleAdjustStock(e)}
-              className="space-y-3 border-b border-[var(--nbos-border-subtle)] pb-4"
-            >
-              <div className="grid gap-3 sm:grid-cols-2">
-                <FormField label="Quantity Delta (+/-)" htmlFor="adj-delta" required>
-                  <Input
-                    id="adj-delta"
-                    name="quantity_delta"
-                    type="number"
-                    step="0.001"
-                    required
-                  />
-                </FormField>
-                <FormField label="Reason" htmlFor="adj-notes" required>
-                  <Input
-                    id="adj-notes"
-                    name="notes"
-                    required
-                    placeholder="Cycle count"
-                  />
-                </FormField>
-              </div>
-              <Button type="submit" size="sm" loading={submitting}>
-                Apply stock adjustment
-              </Button>
-            </form>
-          )}
-          <div className="max-h-56 divide-y divide-[var(--nbos-border-subtle)] overflow-y-auto text-xs">
-            {movements.map((m) => (
-              <div key={m.id} className="flex items-center justify-between py-2">
-                <div>
-                  <p className="font-semibold">
-                    {m.movement_type} · {m.reference_type}
-                  </p>
-                  <p className="text-[var(--nbos-ink-muted)]">{m.notes}</p>
-                </div>
-                <span className="nbos-mono font-bold">{m.quantity_delta}</span>
-              </div>
-            ))}
-          </div>
-        </div>
-      </Dialog>
+      </div>
     </AppShell>
   );
 }

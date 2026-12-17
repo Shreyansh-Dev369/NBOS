@@ -199,3 +199,30 @@ export async function apiStreamFetch(
   }
   return response;
 }
+
+export async function downloadAuthenticatedFile(
+  path: string,
+  fallbackFilename: string
+): Promise<string> {
+  const response = await apiStreamFetch(path, { method: "GET" });
+  const blob = await response.blob();
+  const disposition = response.headers.get("Content-Disposition") ?? "";
+  const match = disposition.match(/filename="?([^";]+)"?/i);
+  const filename = match?.[1]?.trim() || fallbackFilename;
+
+  if (typeof window !== "undefined") {
+    const objectUrl = window.URL.createObjectURL(blob);
+    try {
+      const anchor = document.createElement("a");
+      anchor.href = objectUrl;
+      anchor.download = filename;
+      anchor.rel = "noopener";
+      document.body.appendChild(anchor);
+      anchor.click();
+      anchor.remove();
+    } finally {
+      window.URL.revokeObjectURL(objectUrl);
+    }
+  }
+  return filename;
+}

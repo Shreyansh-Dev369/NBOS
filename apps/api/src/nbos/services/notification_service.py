@@ -9,7 +9,7 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nbos.core.errors import NotFoundError
-from nbos.db.models import Notification
+from nbos.db.models import Membership, Notification, Permission, RolePermission
 from nbos.db.repository import TenantContext
 
 
@@ -107,3 +107,85 @@ async def mark_all_notifications_read(
     if updated > 0:
         await session.flush()
     return updated
+
+
+async def create_notification_if_absent(
+    session: AsyncSession,
+    *,
+    organization_id: uuid.UUID,
+    recipient_user_id: uuid.UUID,
+    category: str,
+    title: str,
+    body: str = "",
+    action_url: str = "",
+    required_permission: str = "",
+) -> Notification | None:
+    """Create an unread notification unless a matching active unread alert already exists."""
+    existing = (
+        await session.execute(
+            select(Notification.id).where(
+                Notification.organization_id == organization_id,
+                Notification.recipient_user_id == recipient_user_id,
+                Notification.category == category,
+                Notification.title == title,
+                Notification.action_url == action_url,
+                Notification.read_at.is_(None),
+            )
+        )
+    ).scalar_one_or_none()
+    if existing is not None:
+        return None
+    return await create_notification(
+        session,
+        organization_id=organization_id,
+        recipient_user_id=recipient_user_id,
+        category=category,
+        title=title,
+        body=body,
+        action_url=action_url,
+        required_permission=required_permission,
+    )
+
+
+async def notify_users_with_permission(
+    session: AsyncSession,
+    *,
+    organization_id: uuid.UUID,
+    permission_code: str,
+    exclude_user_id: uuid.UUID | None,
+    category: str,
+    title: str,
+    body: str = "",
+    action_url: str = "",
+) -> int:
+    """Notify active tenant members holding `permission_code`, excluding actor if desired."""
+    user_ids = (
+        await session.execute(
+            select(Membership.user_id)
+            .join(RolePermission, RolePermission.role_id == Membership.role_id)
+            .join(Permission, Permission.id == RolePermission.permission_id)
+            .where(
+                Membership.organization_id == organization_id,
+                Membership.status == "active",
+                Permission.code == permission_code,
+            )
+            .distinct()
+        )
+    ).scalars().all()
+    count = 0
+    for uid in user_ids:
+        if exclude_user_id is not None and uid == exclude_user_id:
+            continue
+        created = await create_notification_if_absent(
+            session,
+            organization_id=organization_id,
+            recipient_user_id=uid,
+            category=category,
+            title=title,
+            body=body,
+            action_url=action_url,
+            required_permission=permission_code,
+        )
+        if created is not None:
+            count += 1
+    return count

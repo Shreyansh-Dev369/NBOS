@@ -96,6 +96,7 @@ class FinanceInvoiceCreate(BaseModel):
     due_date: date
     currency: str = Field(default="USD", pattern=r"^[A-Z]{3}$")
     status: Literal["draft", "issued"] = "issued"
+    payment_terms: str = Field(default="Net 30", max_length=64)
     discount_amount: Decimal = Field(
         default=Decimal("0.00"), ge=Decimal("0.00"), max_digits=14, decimal_places=2
     )
@@ -103,11 +104,29 @@ class FinanceInvoiceCreate(BaseModel):
     items: list[FinanceInvoiceItemCreate] = Field(min_length=1)
 
 
+class FinanceInvoiceUpdate(BaseModel):
+    customer_id: uuid.UUID | None = None
+    issue_date: date | None = None
+    due_date: date | None = None
+    currency: str | None = Field(default=None, pattern=r"^[A-Z]{3}$")
+    payment_terms: str | None = Field(default=None, max_length=64)
+    discount_amount: Decimal | None = Field(
+        default=None, ge=Decimal("0.00"), max_digits=14, decimal_places=2
+    )
+    notes: str | None = Field(default=None, max_length=2000)
+    items: list[FinanceInvoiceItemCreate] | None = Field(default=None, min_length=1)
+
+
+class FinanceInvoiceVoidRequest(BaseModel):
+    reason: str = Field(default="", max_length=255)
+
+
 class FinancePaymentCreate(BaseModel):
     amount: Decimal = Field(gt=Decimal("0.00"), max_digits=14, decimal_places=2)
     payment_date: date
     method: Literal["bank_transfer", "card", "cash", "upi", "other"] = "bank_transfer"
     reference: str = Field(default="", max_length=80)
+    idempotency_key: str | None = Field(default=None, min_length=4, max_length=80)
     notes: str = Field(default="", max_length=255)
 
 
@@ -122,6 +141,13 @@ class FinancePaymentRead(BaseModel):
     created_at: datetime
 
 
+class FinancePaymentHistoryRead(FinancePaymentRead):
+    invoice_number: str
+    customer_id: uuid.UUID
+    customer_name: str
+    currency: str
+
+
 class FinanceInvoiceRead(BaseModel):
     id: uuid.UUID
     organization_id: uuid.UUID
@@ -133,6 +159,7 @@ class FinanceInvoiceRead(BaseModel):
     due_date: date
     currency: str
     status: str
+    payment_terms: str = "Net 30"
     is_overdue: bool
     subtotal_amount: Decimal
     discount_amount: Decimal
@@ -141,6 +168,9 @@ class FinanceInvoiceRead(BaseModel):
     amount_paid: Decimal
     balance_due: Decimal
     notes: str
+    sent_at: datetime | None = None
+    void_reason: str = ""
+    voided_at: datetime | None = None
     created_at: datetime
 
 
@@ -164,4 +194,38 @@ class FinanceSummaryRead(BaseModel):
     outstanding_balance: Decimal
     paid_invoices_count: int
     overdue_invoices_count: int
+    draft_invoices_count: int = 0
+    issued_invoices_count: int = 0
+    partially_paid_invoices_count: int = 0
+    void_invoices_count: int = 0
     monthly_trends: list[FinanceMonthlyTrend]
+
+
+class FinanceAgingBucketRead(BaseModel):
+    bucket: str
+    invoices_count: int
+    total_balance: Decimal
+
+
+class FinanceReceivablesCustomerSummary(BaseModel):
+    customer_id: uuid.UUID
+    customer_name: str
+    customer_code: str
+    open_invoices_count: int
+    overdue_invoices_count: int
+    total_invoiced: Decimal
+    amount_paid: Decimal
+    outstanding_balance: Decimal
+
+
+class FinanceReceivablesReportRead(BaseModel):
+    as_of_date: date
+    total_invoiced: Decimal
+    cash_received: Decimal
+    outstanding_receivables: Decimal
+    overdue_receivables: Decimal
+    overdue_invoices_count: int
+    status_counts: dict[str, int]
+    aging_buckets: list[FinanceAgingBucketRead]
+    overdue_invoices: list[FinanceInvoiceRead]
+    customer_balances: list[FinanceReceivablesCustomerSummary]

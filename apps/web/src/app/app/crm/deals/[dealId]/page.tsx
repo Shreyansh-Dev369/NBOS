@@ -1,280 +1,662 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { ArrowLeft } from "lucide-react";
+import { ArrowUpRight, CheckCircle2, Edit3, Trash2, XCircle } from "lucide-react";
+import { useAuth } from "@/lib/auth-context";
+import { apiFetch, ApiClientError } from "@/lib/api-client";
+import { useAsyncResource } from "@/lib/use-async-resource";
+import type {
+  CRMCompanyRead,
+  CRMContactRead,
+  CRMDealDetailRead,
+  CRMPipelineRead,
+  ERPCustomerRead,
+  MemberRead,
+  PaginatedResponse,
+} from "@/lib/types";
 import { AppShell } from "@/components/shell/app-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { FormField, Input, Select, Textarea } from "@/components/ui/form-field";
+import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
+import { Dialog } from "@/components/ui/dialog";
+import {
+  FormField,
+  Input,
+  Select,
+  Textarea,
+  ValidationMessage,
+} from "@/components/ui/form-field";
 import { PagePanel } from "@/components/ui/page-panel";
 import { ErrorState, LoadingState } from "@/components/ui/state-view";
-import { ApiClientError, apiFetch } from "@/lib/api-client";
-import { useAuth } from "@/lib/auth-context";
-import { useAsyncResource } from "@/lib/use-async-resource";
-import type { CRMDealDetailRead, CRMPipelineRead } from "@/lib/types";
-
-interface DealBundle {
-  deal: CRMDealDetailRead | null;
-  pipeline: CRMPipelineRead | null;
-}
+import { useToast } from "@/components/ui/toast";
+import {
+  ModuleAccessGuard,
+  formatDisplayDate,
+  formatDisplayDateTime,
+  formatMoney,
+  getStatusBadgeTone,
+} from "@/components/modules/module-shared";
+import { CRMInteractionAndTaskPanel } from "@/components/modules/crm-timeline-panel";
 
 export default function DealDetailPage() {
-  const params = useParams<{ dealId: string }>();
-  const dealId = params.dealId;
-  const { activeMembership, hasPermission } = useAuth();
-  const orgId = activeMembership?.organization_id;
-
-  const { data, loading, error, reload } = useAsyncResource<DealBundle>(
-    async () => {
-      const [deal, pipeline] = await Promise.all([
-        apiFetch<CRMDealDetailRead>(
-          `/api/v1/organizations/${orgId}/crm/deals/${dealId}`
-        ),
-        apiFetch<CRMPipelineRead>(`/api/v1/organizations/${orgId}/crm/pipeline`),
-      ]);
-      return { deal, pipeline };
-    },
-    { deal: null, pipeline: null },
-    Boolean(orgId && dealId),
-    [orgId, dealId]
+  return (
+    <ModuleAccessGuard
+      moduleCode="crm"
+      moduleName="CRM"
+      permission="crm.read"
+      loadingLabel="Loading deal details..."
+    >
+      <DealDetailInner />
+    </ModuleAccessGuard>
   );
+}
 
-  const [subject, setSubject] = useState("");
-  const [body, setBody] = useState("");
-  const [taskTitle, setTaskTitle] = useState("");
-  const [busy, setBusy] = useState(false);
-  const [mutationError, setMutationError] = useState<string | null>(null);
+function DealDetailInner() {
+  const params = useParams<{ dealId: string }>();
+  const router = useRouter();
+  const { activeOrgId, hasPermission, isModuleEnabled } = useAuth();
+  const toast = useToast();
+  const orgId = activeOrgId ?? "";
+  const dealId = params.dealId;
 
   const canWrite = hasPermission("crm.write");
+  const canDelete = hasPermission("crm.delete");
+  const canWriteTasks =
+    isModuleEnabled("tasks") && hasPermission("tasks.write");
+  const canReadCustomers =
+    isModuleEnabled("erp_core") && hasPermission("erp_core.read");
+  const canReadMembers = hasPermission("members.read");
 
-  const changeStage = async (stageId: string) => {
-    if (!orgId) return;
-    setBusy(true);
-    setMutationError(null);
-    try {
-      await apiFetch(`/api/v1/organizations/${orgId}/crm/deals/${dealId}`, {
-        method: "PATCH",
-        body: JSON.stringify({ stage_id: stageId }),
-      });
-      reload();
-    } catch (err) {
-      setMutationError(
-        err instanceof ApiClientError ? err.message : "Failed to update stage."
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
+  const [updatingStage, setUpdatingStage] = useState(false);
+  const [lostModalOpen, setLostModalOpen] = useState(false);
+  const [lostReason, setLostReason] = useState("");
+  const [editModalOpen, setEditModalOpen] = useState(false);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [deleting, setDeleting] = useState(false);
 
-  const addInteraction = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!orgId) return;
-    setBusy(true);
-    try {
-      await apiFetch(
-        `/api/v1/organizations/${orgId}/crm/deals/${dealId}/interactions`,
-        {
-          method: "POST",
-          body: JSON.stringify({ interaction_type: "note", subject, body }),
-        }
-      );
-      setSubject("");
-      setBody("");
-      reload();
-    } catch (err) {
-      setMutationError(
-        err instanceof ApiClientError ? err.message : "Failed to log interaction."
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
+  // Edit deal state
+  const [editTitle, setEditTitle] = useState("");
+  const [editValue, setEditValue] = useState("0.00");
+  const [editProb, setEditProb] = useState("20");
+  const [editStageId, setEditStageId] = useState("");
+  const [editCompanyId, setEditCompanyId] = useState("");
+  const [editContactId, setEditContactId] = useState("");
+  const [editCustomerId, setEditCustomerId] = useState("");
+  const [editOwnerId, setEditOwnerId] = useState("");
+  const [editCloseDate, setEditCloseDate] = useState("");
+  const [editNotes, setEditNotes] = useState("");
+  const [editError, setEditError] = useState<string | null>(null);
+  const [savingEdit, setSavingEdit] = useState(false);
 
-  const addTask = async (e: FormEvent) => {
-    e.preventDefault();
-    if (!orgId) return;
-    setBusy(true);
-    try {
-      await apiFetch(`/api/v1/organizations/${orgId}/crm/deals/${dealId}/tasks`, {
-        method: "POST",
-        body: JSON.stringify({ title: taskTitle, priority: "medium" }),
-      });
-      setTaskTitle("");
-      reload();
-    } catch (err) {
-      setMutationError(
-        err instanceof ApiClientError ? err.message : "Failed to create task."
-      );
-    } finally {
-      setBusy(false);
-    }
-  };
+  const { data, loading, error, reload } = useAsyncResource<{
+    deal: CRMDealDetailRead | null;
+    pipeline: CRMPipelineRead | null;
+    companies: CRMCompanyRead[];
+    contacts: CRMContactRead[];
+    customers: ERPCustomerRead[];
+    members: MemberRead[];
+  }>(
+    async () => {
+      const [deal, pipeline, compRes, contRes, custRes, members] =
+        await Promise.all([
+          apiFetch<CRMDealDetailRead>(
+            `/api/v1/organizations/${orgId}/crm/deals/${dealId}`
+          ),
+          apiFetch<CRMPipelineRead>(
+            `/api/v1/organizations/${orgId}/crm/pipeline`
+          ).catch(() => null),
+          apiFetch<PaginatedResponse<CRMCompanyRead>>(
+            `/api/v1/organizations/${orgId}/crm/companies?limit=100`
+          ).catch(() => ({ items: [], total: 0, limit: 100, offset: 0 })),
+          apiFetch<PaginatedResponse<CRMContactRead>>(
+            `/api/v1/organizations/${orgId}/crm/contacts?limit=100`
+          ).catch(() => ({ items: [], total: 0, limit: 100, offset: 0 })),
+          canReadCustomers
+            ? apiFetch<PaginatedResponse<ERPCustomerRead>>(
+                `/api/v1/organizations/${orgId}/erp/customers?limit=100`
+              ).catch(() => ({ items: [], total: 0, limit: 100, offset: 0 }))
+            : Promise.resolve({ items: [], total: 0, limit: 100, offset: 0 }),
+          canReadMembers
+            ? apiFetch<MemberRead[]>(
+                `/api/v1/organizations/${orgId}/members`
+              ).catch(() => [])
+            : Promise.resolve<MemberRead[]>([]),
+        ]);
+      return {
+        deal,
+        pipeline,
+        companies: compRes.items,
+        contacts: contRes.items,
+        customers: custRes.items,
+        members,
+      };
+    },
+    {
+      deal: null,
+      pipeline: null,
+      companies: [],
+      contacts: [],
+      customers: [],
+      members: [],
+    },
+    Boolean(orgId && dealId),
+    [orgId, dealId, canReadCustomers, canReadMembers]
+  );
 
   const deal = data.deal;
-  const activeError = mutationError ?? error;
+  const stages = data.pipeline?.stages ?? [];
+  const wonStage = stages.find((s) => s.is_won);
+  const lostStage = stages.find((s) => s.is_lost);
+
+  const moveStage = async (targetStageId: string, reason?: string) => {
+    if (!deal) return;
+    setUpdatingStage(true);
+    try {
+      await apiFetch(`/api/v1/organizations/${orgId}/crm/deals/${deal.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          stage_id: targetStageId,
+          ...(reason !== undefined ? { lost_reason: reason } : {}),
+        }),
+      });
+      toast.success("Deal stage updated", "Pipeline status persisted.");
+      reload();
+    } catch (err) {
+      toast.error(
+        "Update failed",
+        err instanceof ApiClientError ? err.message : "Could not move deal."
+      );
+    } finally {
+      setUpdatingStage(false);
+    }
+  };
+
+  const handleMarkLostSubmit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!lostStage) return;
+    setLostModalOpen(false);
+    await moveStage(lostStage.id, lostReason.trim());
+  };
+
+  const openEditModal = () => {
+    if (!deal) return;
+    setEditTitle(deal.title);
+    setEditValue(deal.value_amount);
+    setEditProb(String(deal.probability ?? 20));
+    setEditStageId(deal.stage_id);
+    setEditCompanyId(deal.company_id ?? "");
+    setEditContactId(deal.contact_id ?? "");
+    setEditCustomerId(deal.erp_customer_id ?? "");
+    setEditOwnerId(deal.owner_user_id ?? "");
+    setEditCloseDate(deal.expected_close_date ?? "");
+    setEditNotes(deal.notes);
+    setEditError(null);
+    setEditModalOpen(true);
+  };
+
+  const handleSaveEdit = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!deal) return;
+    setEditError(null);
+    setSavingEdit(true);
+    try {
+      await apiFetch(`/api/v1/organizations/${orgId}/crm/deals/${deal.id}`, {
+        method: "PATCH",
+        body: JSON.stringify({
+          title: editTitle.trim(),
+          stage_id: editStageId || undefined,
+          company_id: editCompanyId || null,
+          contact_id: editContactId || null,
+          erp_customer_id: editCustomerId || null,
+          owner_user_id: editOwnerId || null,
+          value_amount: editValue.trim(),
+          probability: Number(editProb),
+          expected_close_date: editCloseDate || null,
+          notes: editNotes.trim(),
+        }),
+      });
+      setEditModalOpen(false);
+      toast.success("Deal updated", editTitle.trim());
+      reload();
+    } catch (err) {
+      setEditError(
+        err instanceof ApiClientError ? err.message : "Could not update deal."
+      );
+    } finally {
+      setSavingEdit(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!deal) return;
+    setDeleting(true);
+    try {
+      await apiFetch(`/api/v1/organizations/${orgId}/crm/deals/${deal.id}`, {
+        method: "DELETE",
+      });
+      toast.success("Deal deleted", deal.title);
+      router.push("/app/crm");
+    } catch (err) {
+      toast.error(
+        "Delete failed",
+        err instanceof ApiClientError ? err.message : "Could not delete deal."
+      );
+      setDeleteDialogOpen(false);
+    } finally {
+      setDeleting(false);
+    }
+  };
+
+  if (loading && !deal) {
+    return (
+      <AppShell title="Deal Details">
+        <LoadingState label="Loading deal workspace..." />
+      </AppShell>
+    );
+  }
+
+  if (error || !deal) {
+    return (
+      <AppShell title="Deal Details">
+        <ErrorState
+          title="Deal record unavailable"
+          message={error ?? "Deal could not be loaded."}
+          onRetry={reload}
+        />
+      </AppShell>
+    );
+  }
 
   return (
     <AppShell
-      title={deal ? deal.title : "Deal Detail"}
-      subtitle={deal ? `${deal.currency} ${deal.value_amount} · ${deal.stage_name}` : ""}
+      title={deal.title}
+      subtitle={`${formatMoney(deal.value_amount, deal.currency)} · Stage: ${
+        deal.stage_name
+      } (${deal.probability ?? 0}%)`}
       actions={
-        <Link
-          href="/app/crm"
-          className="inline-flex h-8 items-center gap-1.5 rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] px-3 text-xs font-semibold text-[var(--nbos-ink-secondary)] hover:bg-[var(--nbos-surface-2)]"
-        >
-          <ArrowLeft className="h-3.5 w-3.5" />
-          CRM Pipeline
-        </Link>
+        <div className="flex flex-wrap items-center gap-2">
+          <Badge tone={getStatusBadgeTone(deal.status)}>{deal.status}</Badge>
+          {canWrite && (
+            <>
+              <Button variant="secondary" size="sm" onClick={openEditModal}>
+                <Edit3 className="h-3.5 w-3.5" aria-hidden="true" />
+                Edit deal
+              </Button>
+              {wonStage && deal.status !== "won" && (
+                <Button
+                  size="sm"
+                  disabled={updatingStage}
+                  onClick={() => void moveStage(wonStage.id)}
+                >
+                  <CheckCircle2 className="h-3.5 w-3.5" aria-hidden="true" />
+                  Mark Won
+                </Button>
+              )}
+              {lostStage && deal.status !== "lost" && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  disabled={updatingStage}
+                  onClick={() => {
+                    setLostReason(deal.lost_reason ?? "");
+                    setLostModalOpen(true);
+                  }}
+                >
+                  <XCircle className="h-3.5 w-3.5" aria-hidden="true" />
+                  Mark Lost
+                </Button>
+              )}
+            </>
+          )}
+          {canDelete && (
+            <Button
+              size="sm"
+              variant="danger"
+              onClick={() => setDeleteDialogOpen(true)}
+            >
+              <Trash2 className="h-3.5 w-3.5" aria-hidden="true" />
+              Delete
+            </Button>
+          )}
+        </div>
       }
     >
-      {loading ? (
-        <LoadingState />
-      ) : !deal ? (
-        <ErrorState message={activeError || "Deal not found."} onRetry={reload} />
-      ) : (
-        <div className="space-y-6">
-          {activeError && <ErrorState message={activeError} />}
+      <div className="space-y-6">
 
-          <section className="grid items-center gap-4 rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] p-5 shadow-[var(--nbos-shadow-card)] sm:grid-cols-4">
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--nbos-ink-muted)]">
-                Value
-              </p>
-              <p className="nbos-mono mt-1 text-lg font-bold">
-                {deal.currency} {deal.value_amount}
-              </p>
-            </div>
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--nbos-ink-muted)]">
-                Outcome
-              </p>
-              <div className="mt-1">
-                <Badge
-                  tone={
-                    deal.status === "won"
-                      ? "success"
-                      : deal.status === "lost"
-                        ? "danger"
-                        : "accent"
+      {stages.length > 0 && (
+        <PagePanel
+          title="Stage Progression"
+          subtitle="Select a stage below to update deal status and preserve conversion analytics"
+        >
+          <div className="grid gap-2 sm:grid-cols-3 lg:grid-cols-6">
+            {stages.map((s) => {
+              const current = s.id === deal.stage_id;
+              return (
+                <button
+                  key={s.id}
+                  type="button"
+                  disabled={!canWrite || updatingStage}
+                  onClick={() =>
+                    s.is_lost
+                      ? setLostModalOpen(true)
+                      : void moveStage(s.id)
                   }
+                  className={`nbos-focusable rounded-[var(--nbos-radius-sm)] border px-3 py-2 text-left text-xs font-semibold transition-colors cursor-pointer disabled:cursor-default ${
+                    current
+                      ? "border-[var(--nbos-accent)] bg-[var(--nbos-accent-tint)] text-[var(--nbos-accent)]"
+                      : "border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-2)] text-[var(--nbos-ink-secondary)] hover:border-[var(--nbos-border-strong)]"
+                  }`}
                 >
-                  {deal.status}
-                </Badge>
-              </div>
-            </div>
-            <div>
-              <p className="text-[11px] font-semibold uppercase tracking-[0.05em] text-[var(--nbos-ink-muted)]">
-                Account
-              </p>
-              <p className="mt-1 text-xs font-medium">
-                {deal.company_name || deal.contact_name || "Direct"}
-              </p>
-            </div>
-            <div>
-              {canWrite && data.pipeline && (
-                <FormField label="Pipeline Stage" htmlFor="deal-stage">
-                  <Select
-                    id="deal-stage"
-                    value={deal.stage_id}
-                    disabled={busy}
-                    onChange={(e) => void changeStage(e.target.value)}
-                  >
-                    {data.pipeline.stages.map((s) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name}
-                      </option>
-                    ))}
-                  </Select>
-                </FormField>
-              )}
-            </div>
-          </section>
-
-          <div className="grid gap-6 lg:grid-cols-2">
-            <PagePanel title={`Deal Follow-up Tasks (${deal.tasks.length})`}>
-              <div className="space-y-3">
-                {deal.tasks.map((t) => (
-                  <div
-                    key={t.id}
-                    className="flex items-center justify-between rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-bg-canvas)]/50 p-3 text-xs"
-                  >
-                    <Link
-                      href={`/app/tasks/${t.id}`}
-                      className="font-semibold hover:text-[var(--nbos-accent)] hover:underline"
-                    >
-                      {t.title}
-                    </Link>
-                    <Badge tone={t.status === "completed" ? "success" : "accent"}>
-                      {t.status}
-                    </Badge>
-                  </div>
-                ))}
-                {canWrite && (
-                  <form
-                    onSubmit={(e) => void addTask(e)}
-                    className="flex gap-2 border-t border-[var(--nbos-border-subtle)] pt-4"
-                  >
-                    <Input
-                      required
-                      placeholder="Add deal follow-up task..."
-                      value={taskTitle}
-                      onChange={(e) => setTaskTitle(e.target.value)}
-                    />
-                    <Button type="submit" size="sm" loading={busy}>
-                      Add task
-                    </Button>
-                  </form>
-                )}
-              </div>
-            </PagePanel>
-
-            <PagePanel title={`Sales Activity (${deal.interactions.length})`}>
-              <div className="space-y-4">
-                <div className="divide-y divide-[var(--nbos-border-subtle)]">
-                  {deal.interactions.map((i) => (
-                    <div key={i.id} className="space-y-1 py-2.5 text-xs">
-                      <p className="font-semibold">{i.subject}</p>
-                      {i.body && (
-                        <p className="text-[var(--nbos-ink-secondary)]">
-                          {i.body}
-                        </p>
-                      )}
-                    </div>
-                  ))}
-                </div>
-                {canWrite && (
-                  <form
-                    onSubmit={(e) => void addInteraction(e)}
-                    className="space-y-2 border-t border-[var(--nbos-border-subtle)] pt-4"
-                  >
-                    <Input
-                      required
-                      placeholder="Activity subject"
-                      value={subject}
-                      onChange={(e) => setSubject(e.target.value)}
-                    />
-                    <Textarea
-                      placeholder="Call or meeting notes..."
-                      value={body}
-                      onChange={(e) => setBody(e.target.value)}
-                    />
-                    <Button
-                      type="submit"
-                      size="sm"
-                      variant="secondary"
-                      loading={busy}
-                    >
-                      Log activity
-                    </Button>
-                  </form>
-                )}
-              </div>
-            </PagePanel>
+                  <span className="block truncate">{s.name}</span>
+                </button>
+              );
+            })}
           </div>
-        </div>
+        </PagePanel>
       )}
+
+      <div className="grid gap-6 lg:grid-cols-3">
+        <PagePanel title="Opportunity Details" className="lg:col-span-2">
+          <dl className="grid gap-4 text-xs sm:grid-cols-2">
+            <div>
+              <dt className="text-[var(--nbos-ink-muted)]">Expected Value</dt>
+              <dd className="nbos-mono mt-0.5 text-sm font-bold text-[var(--nbos-ink-primary)]">
+                {formatMoney(deal.value_amount, deal.currency)}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[var(--nbos-ink-muted)]">Win Probability</dt>
+              <dd className="nbos-mono mt-0.5 font-medium text-[var(--nbos-ink-primary)]">
+                {deal.probability ?? 0}%
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[var(--nbos-ink-muted)]">
+                Expected Close Date
+              </dt>
+              <dd className="nbos-mono mt-0.5 font-medium text-[var(--nbos-ink-primary)]">
+                {formatDisplayDate(deal.expected_close_date)}
+              </dd>
+            </div>
+            <div>
+              <dt className="text-[var(--nbos-ink-muted)]">Deal Owner</dt>
+              <dd className="mt-0.5 font-medium text-[var(--nbos-ink-primary)]">
+                {deal.owner_name ?? "Unassigned"}
+              </dd>
+            </div>
+            {deal.closed_at && (
+              <div>
+                <dt className="text-[var(--nbos-ink-muted)]">Closed At</dt>
+                <dd className="nbos-mono mt-0.5 font-medium text-[var(--nbos-ink-primary)]">
+                  {formatDisplayDateTime(deal.closed_at)}
+                </dd>
+              </div>
+            )}
+            {deal.lost_reason && (
+              <div>
+                <dt className="text-[var(--nbos-ink-muted)]">Lost Reason</dt>
+                <dd className="mt-0.5 font-medium text-[var(--nbos-danger)]">
+                  {deal.lost_reason}
+                </dd>
+              </div>
+            )}
+          </dl>
+          {deal.notes && (
+            <div className="mt-5 border-t border-[var(--nbos-border-subtle)] pt-4">
+              <p className="text-xs font-semibold text-[var(--nbos-ink-muted)]">
+                Notes
+              </p>
+              <p className="mt-1 whitespace-pre-wrap text-xs leading-relaxed text-[var(--nbos-ink-secondary)]">
+                {deal.notes}
+              </p>
+            </div>
+          )}
+        </PagePanel>
+
+        <PagePanel
+          title="Connected Accounts & Operations"
+          subtitle="Shared CRM & ERP identities"
+        >
+          <div className="space-y-3 text-xs">
+            {deal.company_id ? (
+              <Link
+                href={`/app/crm/companies/${deal.company_id}`}
+                className="flex items-center justify-between rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-2)] px-3 py-2 font-semibold text-[var(--nbos-ink-primary)] hover:border-[var(--nbos-border-strong)]"
+              >
+                <span>Company: {deal.company_name ?? "View Company"}</span>
+                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            ) : (
+              <p className="text-[var(--nbos-ink-muted)]">No linked company</p>
+            )}
+
+            {deal.contact_id ? (
+              <Link
+                href={`/app/crm/contacts/${deal.contact_id}`}
+                className="flex items-center justify-between rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-2)] px-3 py-2 font-semibold text-[var(--nbos-ink-primary)] hover:border-[var(--nbos-border-strong)]"
+              >
+                <span>Contact: {deal.contact_name ?? "View Contact"}</span>
+                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            ) : (
+              <p className="text-[var(--nbos-ink-muted)]">No linked contact</p>
+            )}
+
+            {deal.erp_customer_id ? (
+              <Link
+                href={
+                  canReadCustomers
+                    ? `/app/erp/customers/${deal.erp_customer_id}`
+                    : "/app/erp"
+                }
+                className="flex items-center justify-between rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-accent)]/40 bg-[var(--nbos-accent-tint)] px-3 py-2 font-semibold text-[var(--nbos-accent)] hover:border-[var(--nbos-accent)]"
+              >
+                <span>Open Canonical Customer 360</span>
+                <ArrowUpRight className="h-3.5 w-3.5" aria-hidden="true" />
+              </Link>
+            ) : (
+              <p className="text-[var(--nbos-ink-muted)]">
+                Link an ERP customer via Edit Deal or mark as won with a linked
+                company/contact.
+              </p>
+            )}
+          </div>
+        </PagePanel>
+      </div>
+
+      <CRMInteractionAndTaskPanel
+        orgId={orgId}
+        entityType="deal"
+        entityId={deal.id}
+        interactions={deal.interactions}
+        tasks={deal.tasks}
+        canWrite={canWrite}
+        canWriteTasks={canWriteTasks}
+        onReload={reload}
+      />
+
+      <Dialog
+        open={lostModalOpen}
+        onClose={() => setLostModalOpen(false)}
+        title="Close Deal as Lost"
+      >
+        <form onSubmit={handleMarkLostSubmit} className="space-y-4">
+          <FormField label="Lost reason" htmlFor="deal-lost-reason">
+            <Input
+              id="deal-lost-reason"
+              value={lostReason}
+              onChange={(e) => setLostReason(e.target.value)}
+              placeholder="Pricing, timeline, feature gap..."
+            />
+          </FormField>
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setLostModalOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" variant="danger">
+              Mark Deal Lost
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+
+      <Dialog
+        open={editModalOpen}
+        onClose={() => setEditModalOpen(false)}
+        size="lg"
+        title="Edit Deal"
+      >
+        <form onSubmit={handleSaveEdit} className="space-y-4">
+          <div className="grid gap-3 sm:grid-cols-2">
+            <FormField label="Title" htmlFor="ed-title" required>
+              <Input
+                id="ed-title"
+                value={editTitle}
+                onChange={(e) => setEditTitle(e.target.value)}
+                required
+              />
+            </FormField>
+            <FormField label="Value amount" htmlFor="ed-val" required>
+              <Input
+                id="ed-val"
+                value={editValue}
+                onChange={(e) => setEditValue(e.target.value)}
+                required
+              />
+            </FormField>
+            <FormField label="Stage" htmlFor="ed-stage">
+              <Select
+                id="ed-stage"
+                value={editStageId}
+                onChange={(e) => setEditStageId(e.target.value)}
+              >
+                {stages.map((s) => (
+                  <option key={s.id} value={s.id}>
+                    {s.name}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            <FormField label="Probability (%)" htmlFor="ed-prob">
+              <Input
+                id="ed-prob"
+                type="number"
+                min={0}
+                max={100}
+                value={editProb}
+                onChange={(e) => setEditProb(e.target.value)}
+              />
+            </FormField>
+            <FormField label="Company" htmlFor="ed-comp">
+              <Select
+                id="ed-comp"
+                value={editCompanyId}
+                onChange={(e) => setEditCompanyId(e.target.value)}
+              >
+                <option value="">None</option>
+                {data.companies.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.name}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            <FormField label="Contact" htmlFor="ed-cont">
+              <Select
+                id="ed-cont"
+                value={editContactId}
+                onChange={(e) => setEditContactId(e.target.value)}
+              >
+                <option value="">None</option>
+                {data.contacts.map((c) => (
+                  <option key={c.id} value={c.id}>
+                    {c.first_name} {c.last_name}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+            {data.customers.length > 0 && (
+              <FormField label="ERP Customer" htmlFor="ed-cust">
+                <Select
+                  id="ed-cust"
+                  value={editCustomerId}
+                  onChange={(e) => setEditCustomerId(e.target.value)}
+                >
+                  <option value="">Auto-inferred</option>
+                  {data.customers.map((c) => (
+                    <option key={c.id} value={c.id}>
+                      {c.name} ({c.customer_code})
+                    </option>
+                  ))}
+                </Select>
+              </FormField>
+            )}
+            <FormField label="Expected close date" htmlFor="ed-close">
+              <Input
+                id="ed-close"
+                type="date"
+                value={editCloseDate}
+                onChange={(e) => setEditCloseDate(e.target.value)}
+              />
+            </FormField>
+          </div>
+          {data.members.length > 0 && (
+            <FormField label="Owner" htmlFor="ed-owner">
+              <Select
+                id="ed-owner"
+                value={editOwnerId}
+                onChange={(e) => setEditOwnerId(e.target.value)}
+              >
+                <option value="">Unassigned</option>
+                {data.members.map((m) => (
+                  <option key={m.user_id} value={m.user_id}>
+                    {m.full_name}
+                  </option>
+                ))}
+              </Select>
+            </FormField>
+          )}
+          <FormField label="Notes" htmlFor="ed-notes">
+            <Textarea
+              id="ed-notes"
+              rows={3}
+              value={editNotes}
+              onChange={(e) => setEditNotes(e.target.value)}
+            />
+          </FormField>
+          <ValidationMessage message={editError ?? undefined} />
+          <div className="flex justify-end gap-2">
+            <Button
+              type="button"
+              variant="secondary"
+              onClick={() => setEditModalOpen(false)}
+            >
+              Cancel
+            </Button>
+            <Button type="submit" loading={savingEdit}>
+              Save deal
+            </Button>
+          </div>
+        </form>
+      </Dialog>
+
+      <ConfirmationDialog
+        open={deleteDialogOpen}
+        onClose={() => setDeleteDialogOpen(false)}
+        onConfirm={handleDelete}
+        loading={deleting}
+        tone="danger"
+        title="Delete Deal"
+        description={`Delete "${deal.title}" permanently?`}
+        confirmLabel="Delete deal"
+      />
+      </div>
     </AppShell>
   );
 }

@@ -14,6 +14,7 @@ from nbos.core.errors import ValidationError
 from nbos.db.models import (
     AuditEvent,
     CRMInteraction,
+    CRMLead,
     ProjectActivity,
     ProjectMilestone,
     Task,
@@ -67,14 +68,14 @@ def _safe_entity_href(
         "lead": ("crm", "crm.read", f"/app/crm/leads/{entity_id}"),
         "crm_deal": ("crm", "crm.read", f"/app/crm/deals/{entity_id}"),
         "deal": ("crm", "crm.read", f"/app/crm/deals/{entity_id}"),
-        "crm_contact": ("crm", "crm.read", "/app/crm"),
-        "crm_company": ("crm", "crm.read", "/app/crm"),
+        "crm_contact": ("crm", "crm.read", f"/app/crm/contacts/{entity_id}"),
+        "crm_company": ("crm", "crm.read", f"/app/crm/companies/{entity_id}"),
         "finance_invoice": ("finance", "finance.read", f"/app/finance/invoices/{entity_id}"),
         "finance_transaction": ("finance", "finance.read", "/app/finance"),
-        "erp_product": ("erp_core", "erp_core.read", "/app/erp"),
-        "erp_customer": ("erp_core", "erp_core.read", "/app/erp"),
+        "erp_product": ("erp_core", "erp_core.read", f"/app/erp/products/{entity_id}"),
+        "erp_customer": ("erp_core", "erp_core.read", f"/app/erp/customers/{entity_id}"),
         "erp_vendor": ("erp_core", "erp_core.read", "/app/erp"),
-        "erp_sale": ("erp_core", "erp_core.read", "/app/erp"),
+        "erp_sale": ("erp_core", "erp_core.read", f"/app/erp/sales/{entity_id}"),
         "erp_purchase": ("erp_core", "erp_core.read", "/app/erp"),
         "ai_knowledge_source": ("ai_assistant", "ai.use", f"/app/ai/knowledge/{entity_id}"),
         "ai_action_proposal": ("ai_assistant", "ai.use", "/app/ai/actions"),
@@ -110,13 +111,31 @@ def _humanize_audit_action(action: str, entity_type: str) -> str:
         "task.comment": "Commented on task",
         "crm.lead.create": "Created CRM lead",
         "crm.lead.update": "Updated CRM lead",
+        "crm.lead.delete": "Deleted CRM lead",
         "crm.lead.convert": "Converted lead to customer",
+        "crm.contact.create": "Created CRM contact",
+        "crm.contact.update": "Updated CRM contact",
+        "crm.contact.delete": "Deleted CRM contact",
+        "crm.company.create": "Created CRM company",
+        "crm.company.update": "Updated CRM company",
+        "crm.company.delete": "Deleted CRM company",
         "crm.deal.create": "Created CRM deal",
         "crm.deal.update": "Updated CRM deal",
+        "crm.deal.delete": "Deleted CRM deal",
         "crm.interaction.create": "Logged CRM interaction",
+        "erp.product.create": "Added catalog item",
+        "erp.product.update": "Updated catalog item",
+        "erp.customer.create": "Created ERP customer",
+        "erp.customer.update": "Updated ERP customer",
+        "erp.sale.create": "Recorded ERP sale",
+        "erp.sale.update": "Updated ERP sale",
+        "erp.purchase.create": "Recorded ERP purchase",
+        "erp.purchase.update": "Updated ERP purchase",
         "finance.transaction.create": "Recorded finance transaction",
         "finance.transaction.update": "Updated finance transaction",
         "finance.invoice.create": "Created invoice",
+        "finance.invoice.update": "Updated draft invoice",
+        "finance.invoice.delete": "Deleted draft invoice",
         "finance.invoice.issue": "Issued invoice",
         "finance.invoice.void": "Voided invoice",
         "finance.payment.record": "Recorded invoice payment",
@@ -246,8 +265,39 @@ async def get_dashboard_summary(
         ).scalars().all()
 
         followups_due_count = 0
+        soon_cutoff = now + timedelta(days=3)
+        lead_followups = (
+            await session.execute(
+                select(CRMLead).where(
+                    CRMLead.organization_id == tenant.organization_id,
+                    CRMLead.is_archived.is_(False),
+                    CRMLead.status.notin_(("converted", "disqualified")),
+                    CRMLead.next_follow_up_at.is_not(None),
+                    CRMLead.next_follow_up_at <= soon_cutoff,
+                )
+                .order_by(CRMLead.next_follow_up_at.asc())
+                .limit(6)
+            )
+        ).scalars().all()
+        for lf in lead_followups:
+            lf_due = _as_utc(lf.next_follow_up_at)
+            if lf_due is not None:
+                followups_due_count += 1
+                attention_items.append(
+                    DashboardAttentionItem(
+                        id=f"crm-lead-fu-{lf.id}",
+                        kind="crm_followup",
+                        severity="danger" if lf_due < now else "warning",
+                        module_code="crm",
+                        title=f"Follow up: {lf.full_name}",
+                        subtitle=lf.company_name or lf.source,
+                        meta="Overdue lead" if lf_due < now else f"Due {lf_due.date().isoformat()}",
+                        href=f"/app/crm/leads/{lf.id}",
+                        due_at=lf_due.isoformat(),
+                    )
+                )
+
         if "tasks" in tenant.enabled_modules and "tasks.read" in tenant.permissions:
-            soon_cutoff = now + timedelta(days=3)
             crm_open_tasks = (
                 await session.execute(
                     select(Task)

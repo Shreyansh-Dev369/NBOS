@@ -364,6 +364,18 @@ export function resolveBreadcrumbs(
     trail.push({ label: pageTitle || "Deal Details" });
     return trail;
   }
+  if (clean.startsWith("/app/crm/contacts/")) {
+    trail.push({ label: "CRM", href: "/app/crm" });
+    trail.push({ label: "Contacts", href: "/app/crm" });
+    trail.push({ label: pageTitle || "Contact Details" });
+    return trail;
+  }
+  if (clean.startsWith("/app/crm/companies/")) {
+    trail.push({ label: "CRM", href: "/app/crm" });
+    trail.push({ label: "Companies", href: "/app/crm" });
+    trail.push({ label: pageTitle || "Company Details" });
+    return trail;
+  }
   if (clean === "/app/crm") {
     trail.push({ label: "CRM" });
     return trail;
@@ -394,6 +406,24 @@ export function resolveBreadcrumbs(
   }
   if (clean === "/app/tasks") {
     trail.push({ label: "Tasks" });
+    return trail;
+  }
+  if (clean.startsWith("/app/erp/customers/")) {
+    trail.push({ label: "ERP Core", href: "/app/erp" });
+    trail.push({ label: "Customers", href: "/app/erp" });
+    trail.push({ label: pageTitle || "Customer 360" });
+    return trail;
+  }
+  if (clean.startsWith("/app/erp/products/")) {
+    trail.push({ label: "ERP Core", href: "/app/erp" });
+    trail.push({ label: "Products", href: "/app/erp" });
+    trail.push({ label: pageTitle || "Catalog Item" });
+    return trail;
+  }
+  if (clean.startsWith("/app/erp/sales/")) {
+    trail.push({ label: "ERP Core", href: "/app/erp" });
+    trail.push({ label: "Sales", href: "/app/erp" });
+    trail.push({ label: pageTitle || "Sale Record" });
     return trail;
   }
   if (clean === "/app/erp") {

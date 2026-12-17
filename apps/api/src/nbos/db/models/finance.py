@@ -96,6 +96,20 @@ class FinanceInvoice(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     balance_due: Mapped[Decimal] = mapped_column(
         Numeric(14, 2), default=Decimal("0.00"), nullable=False
     )
+    payment_terms: Mapped[str] = mapped_column(String(64), default="Net 30", nullable=False)
+    sent_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    sent_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    void_reason: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    voided_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
+    voided_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
     created_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
@@ -152,6 +166,13 @@ class FinancePayment(UUIDPrimaryKeyMixin, Base):
     __table_args__ = (
         CheckConstraint("amount > 0", name="ck_finance_payment_positive"),
         Index("ix_finance_pay_org_date", "organization_id", "payment_date"),
+        Index(
+            "uq_finance_pay_org_inv_idem",
+            "organization_id",
+            "invoice_id",
+            "idempotency_key",
+            unique=True,
+        ),
     )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
@@ -170,6 +191,7 @@ class FinancePayment(UUIDPrimaryKeyMixin, Base):
     payment_date: Mapped[date] = mapped_column(Date, nullable=False)
     method: Mapped[str] = mapped_column(String(32), default="bank_transfer", nullable=False)
     reference: Mapped[str] = mapped_column(String(80), default="", nullable=False)
+    idempotency_key: Mapped[str | None] = mapped_column(String(80), nullable=True)
     notes: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     recorded_by_user_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
