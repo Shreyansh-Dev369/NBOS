@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Any
 
 from sqlalchemy import (
     Boolean,
@@ -16,7 +17,7 @@ from sqlalchemy import (
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
-from nbos.db.base import Base, TimestampMixin, UUIDPrimaryKeyMixin, utc_now
+from nbos.db.base import Base, JSONBCompat, TimestampMixin, UUIDPrimaryKeyMixin, utc_now
 
 
 class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
@@ -28,6 +29,9 @@ class User(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
     email_verified_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
+    )
+    preferences_json: Mapped[dict[str, Any]] = mapped_column(
+        JSONBCompat, default=dict, nullable=False
     )
 
     memberships: Mapped[list[Membership]] = relationship(

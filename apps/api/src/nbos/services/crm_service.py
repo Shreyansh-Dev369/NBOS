@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 import uuid
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime, time
 from decimal import ROUND_HALF_UP, Decimal
 
 from sqlalchemy import func, or_, select
@@ -1209,25 +1209,32 @@ async def create_crm_followup_task(
 
 
 async def get_crm_analytics(
-    session: AsyncSession, *, tenant: TenantContext
+    session: AsyncSession,
+    *,
+    tenant: TenantContext,
+    date_from: date | None = None,
+    date_to: date | None = None,
 ) -> CRMAnalyticsSummary:
     pipeline = await ensure_default_pipeline(
         session, organization_id=tenant.organization_id
     )
-    leads = (
-        await session.execute(
-            select(CRMLead.status).where(
-                CRMLead.organization_id == tenant.organization_id
-            )
-        )
-    ).scalars().all()
-    deals = (
-        await session.execute(
-            select(CRMDeal.stage_id, CRMDeal.status, CRMDeal.value_amount).where(
-                CRMDeal.organization_id == tenant.organization_id
-            )
-        )
-    ).all()
+    lead_stmt = select(CRMLead.status).where(
+        CRMLead.organization_id == tenant.organization_id
+    )
+    deal_stmt = select(CRMDeal.stage_id, CRMDeal.status, CRMDeal.value_amount).where(
+        CRMDeal.organization_id == tenant.organization_id
+    )
+    if date_from is not None:
+        start_dt = datetime.combine(date_from, time.min, tzinfo=UTC)
+        lead_stmt = lead_stmt.where(CRMLead.created_at >= start_dt)
+        deal_stmt = deal_stmt.where(CRMDeal.created_at >= start_dt)
+    if date_to is not None:
+        end_dt = datetime.combine(date_to, time.max, tzinfo=UTC)
+        lead_stmt = lead_stmt.where(CRMLead.created_at <= end_dt)
+        deal_stmt = deal_stmt.where(CRMDeal.created_at <= end_dt)
+
+    leads = (await session.execute(lead_stmt)).scalars().all()
+    deals = (await session.execute(deal_stmt)).all()
 
     stage_stats = [
         CRMStageAnalytics(

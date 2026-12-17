@@ -9,17 +9,30 @@ export interface BreadcrumbItem {
 export function Breadcrumbs({
   items,
   className = "",
+  compactMobile = false,
 }: {
   items: readonly BreadcrumbItem[];
   className?: string;
+  compactMobile?: boolean;
 }) {
   return (
     <nav aria-label="Breadcrumb" className={`flex min-w-0 items-center ${className}`}>
-      <ol className="flex min-w-0 flex-wrap items-center gap-1.5 text-xs">
+      <ol
+        className={`flex min-w-0 items-center gap-1.5 text-xs ${
+          compactMobile ? "flex-nowrap overflow-hidden" : "flex-wrap"
+        }`}
+      >
         {items.map((item, idx) => {
           const isLast = idx === items.length - 1;
+          const isMiddleOnCompact =
+            compactMobile && items.length > 2 && idx > 0 && !isLast;
           return (
-            <li key={`${item.label}-${idx}`} className="flex min-w-0 items-center gap-1.5">
+            <li
+              key={`${item.label}-${idx}`}
+              className={`min-w-0 items-center gap-1.5 ${
+                isMiddleOnCompact ? "hidden sm:flex" : "flex"
+              } ${isLast ? "min-w-0 flex-1 sm:flex-initial" : "shrink-0"}`}
+            >
               {idx > 0 && (
                 <ChevronRight
                   aria-hidden="true"

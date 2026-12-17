@@ -4,13 +4,14 @@ from __future__ import annotations
 
 import uuid
 from datetime import UTC, datetime, timedelta
+from typing import Any
 
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
 from nbos.core.config import Settings
-from nbos.core.errors import AuthenticationError, ConflictError
+from nbos.core.errors import AuthenticationError, ConflictError, NotFoundError, ValidationError
 from nbos.core.security import (
     create_access_token,
     generate_opaque_token,
@@ -44,7 +45,144 @@ def user_to_schema(user: User) -> UserRead:
         full_name=user.full_name,
         is_active=user.is_active,
         created_at=user.created_at,
+        preferences=dict(user.preferences_json or {}),
     )
+
+
+_ALLOWED_PREF_KEYS: dict[str, set[str] | None] = {
+    "theme": {"light", "dark"},
+    "sidebar_collapsed": None,  # bool
+    "date_format": {"iso", "short", "eu"},
+    "density": {"comfortable", "compact"},
+    "timezone_display": {"org", "local"},
+}
+
+
+async def update_user_profile(
+    session: AsyncSession,
+    *,
+    user: User,
+    full_name: str | None,
+    preferences: dict[str, Any] | None,
+    active_organization_id: uuid.UUID | None,
+    ip_address: str,
+) -> User:
+    if full_name is not None:
+        cleaned_name = full_name.strip()
+        if len(cleaned_name) < 2:
+            raise ValidationError("Full name must be at least 2 characters.")
+        user.full_name = cleaned_name
+
+    if preferences is not None:
+        merged = dict(user.preferences_json or {})
+        for key, value in preferences.items():
+            if key not in _ALLOWED_PREF_KEYS:
+                raise ValidationError(f"Unsupported preference key '{key}'.")
+            allowed_values = _ALLOWED_PREF_KEYS[key]
+            if allowed_values is None:
+                if not isinstance(value, bool):
+                    raise ValidationError(f"Preference '{key}' must be a boolean.")
+                merged[key] = value
+            else:
+                if not isinstance(value, str) or value not in allowed_values:
+                    raise ValidationError(
+                        f"Preference '{key}' must be one of: {', '.join(sorted(allowed_values))}."
+                    )
+                merged[key] = value
+        user.preferences_json = merged
+
+    await record_audit_event(
+        session,
+        action="auth.profile.update",
+        entity_type="user",
+        entity_id=str(user.id),
+        organization_id=active_organization_id,
+        actor_user_id=user.id,
+        ip_address=ip_address,
+        metadata={
+            "updated_full_name": full_name is not None,
+            "updated_preferences": preferences is not None,
+        },
+    )
+    await session.commit()
+    await session.refresh(user)
+    return user
+
+
+async def change_user_password(
+    session: AsyncSession,
+    *,
+    user: User,
+    current_password: str,
+    new_password: str,
+    active_organization_id: uuid.UUID | None,
+    ip_address: str,
+) -> None:
+    if not verify_password(current_password, user.password_hash):
+        raise AuthenticationError("Current password is incorrect.")
+    validate_password_strength(new_password)
+    user.password_hash = hash_password(new_password)
+    await record_audit_event(
+        session,
+        action="auth.password.change",
+        entity_type="user",
+        entity_id=str(user.id),
+        organization_id=active_organization_id,
+        actor_user_id=user.id,
+        ip_address=ip_address,
+    )
+    await session.commit()
+
+
+async def list_user_sessions(
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+) -> list[UserSession]:
+    now = datetime.now(UTC)
+    rows = (
+        await session.execute(
+            select(UserSession)
+            .where(
+                UserSession.user_id == user_id,
+                UserSession.revoked_at.is_(None),
+            )
+            .order_by(UserSession.last_used_at.desc())
+        )
+    ).scalars().all()
+    return [row for row in rows if _as_utc(row.expires_at) > now]
+
+
+async def revoke_user_session(
+    session: AsyncSession,
+    *,
+    user_id: uuid.UUID,
+    target_session_id: uuid.UUID,
+    active_organization_id: uuid.UUID | None,
+    ip_address: str,
+) -> None:
+    target = (
+        await session.execute(
+            select(UserSession).where(
+                UserSession.id == target_session_id,
+                UserSession.user_id == user_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if target is None:
+        raise NotFoundError("Session was not found.")
+    if target.revoked_at is None:
+        target.revoked_at = datetime.now(UTC)
+        await record_audit_event(
+            session,
+            action="auth.session.revoke",
+            entity_type="session",
+            entity_id=str(target.id),
+            organization_id=active_organization_id,
+            actor_user_id=user_id,
+            ip_address=ip_address,
+        )
+        await session.commit()
 
 
 async def build_user_memberships(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import uuid
 from datetime import datetime
+from typing import Any
 
 from pydantic import BaseModel, EmailStr, Field
 
@@ -40,6 +41,28 @@ class UserRead(BaseModel):
     full_name: str
     is_active: bool
     created_at: datetime
+    preferences: dict[str, Any] = Field(default_factory=dict)
+
+
+class UserProfileUpdate(BaseModel):
+    full_name: str | None = Field(default=None, min_length=2, max_length=160)
+    preferences: dict[str, Any] | None = None
+
+
+class PasswordChangeRequest(BaseModel):
+    current_password: str = Field(min_length=1, max_length=128)
+    new_password: str = Field(min_length=10, max_length=128)
+
+
+class UserSessionRead(BaseModel):
+    id: uuid.UUID
+    user_agent: str
+    ip_address: str
+    active_organization_id: uuid.UUID | None
+    last_used_at: datetime
+    expires_at: datetime
+    created_at: datetime
+    is_current: bool = False
 
 
 class AuthSessionResponse(BaseModel):

@@ -13,6 +13,7 @@ from nbos.db.session import get_db_session
 from nbos.schemas.platform import NotificationRead
 from nbos.services.notification_service import (
     list_my_notifications,
+    mark_all_notifications_read,
     mark_notification_read,
 )
 
@@ -30,6 +31,16 @@ async def list_notifications_endpoint(
 ) -> list[NotificationRead]:
     rows = await list_my_notifications(session, tenant=tenant, unread_only=unread_only)
     return [NotificationRead.model_validate(r, from_attributes=True) for r in rows]
+
+
+@router.post("/read-all")
+async def mark_all_notifications_read_endpoint(
+    tenant: TenantContext = Depends(require_permission("notifications.read")),
+    session: AsyncSession = Depends(get_db_session),
+) -> dict[str, int]:
+    updated = await mark_all_notifications_read(session, tenant=tenant)
+    await session.commit()
+    return {"updated_count": updated}
 
 
 @router.post("/{notification_id}/read", response_model=NotificationRead)

@@ -12,6 +12,7 @@ import {
   type ReactNode,
 } from "react";
 import { apiFetch, setInMemoryToken } from "@/lib/api-client";
+import { applyServerPreferences } from "@/lib/preferences-context";
 import type {
   AuthMeResponse,
   AuthSessionResponse,
@@ -21,6 +22,7 @@ import type {
 
 interface AuthContextValue {
   loading: boolean;
+  switchingOrg: boolean;
   user: UserSummary | null;
   memberships: MembershipSummary[];
   activeOrgId: string | null;
@@ -38,6 +40,7 @@ const AuthContext = createContext<AuthContextValue | null>(null);
 export function AuthProvider({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [loading, setLoading] = useState(true);
+  const [switchingOrg, setSwitchingOrg] = useState(false);
   const [user, setUser] = useState<UserSummary | null>(null);
   const [memberships, setMemberships] = useState<MembershipSummary[]>([]);
   const [activeOrgId, setActiveOrgId] = useState<string | null>(null);
@@ -48,6 +51,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const data = await apiFetch<AuthMeResponse>("/api/v1/auth/me");
       sessionResolvedRef.current = true;
       setUser(data.user);
+      applyServerPreferences(data.user.preferences);
       setMemberships(data.memberships);
       const fallbackOrg = data.memberships[0]?.organization_id ?? null;
       const validActive = data.memberships.some(
@@ -90,6 +94,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       .then((data) => {
         if (cancelled) return;
         setUser(data.user);
+        applyServerPreferences(data.user.preferences);
         setMemberships(data.memberships);
         const fallbackOrg = data.memberships[0]?.organization_id ?? null;
         const validActive = data.memberships.some(
@@ -117,6 +122,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     sessionResolvedRef.current = true;
     setInMemoryToken(session.access_token);
     setUser(session.user);
+    applyServerPreferences(session.user.preferences);
     setMemberships(session.memberships);
     setActiveOrgId(
       session.active_organization_id ??
@@ -128,13 +134,22 @@ export function AuthProvider({ children }: { children: ReactNode }) {
 
   const switchOrganization = useCallback(
     async (orgId: string) => {
-      await apiFetch<void>(`/api/v1/organizations/${orgId}/switch`, {
-        method: "POST",
-      });
-      setActiveOrgId(orgId);
-      await refreshMe();
+      if (orgId === activeOrgId) return;
+      setSwitchingOrg(true);
+      try {
+        await apiFetch<void>(`/api/v1/organizations/${orgId}/switch`, {
+          method: "POST",
+        });
+        setActiveOrgId(orgId);
+        await refreshMe();
+        if (typeof window !== "undefined") {
+          window.dispatchEvent(new Event("nbos-notifications-changed"));
+        }
+      } finally {
+        setSwitchingOrg(false);
+      }
     },
-    [refreshMe]
+    [activeOrgId, refreshMe]
   );
 
   const logout = useCallback(async () => {
@@ -172,6 +187,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const value = useMemo<AuthContextValue>(
     () => ({
       loading,
+      switchingOrg,
       user,
       memberships,
       activeOrgId,
@@ -185,6 +201,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     }),
     [
       loading,
+      switchingOrg,
       user,
       memberships,
       activeOrgId,

@@ -226,8 +226,19 @@ async def list_projects(
     if status:
         filters.append(Project.status == status)
     if search and search.strip():
-        pat = f"%{search.strip()}%"
-        filters.append(or_(Project.name.ilike(pat), Project.code.ilike(pat)))
+        escaped = (
+            search.strip()
+            .replace("\\", "\\\\")
+            .replace("%", "\\%")
+            .replace("_", "\\_")
+        )
+        pat = f"%{escaped}%"
+        filters.append(
+            or_(
+                Project.name.ilike(pat, escape="\\"),
+                Project.code.ilike(pat, escape="\\"),
+            )
+        )
 
     if filters:
         stmt = stmt.where(*filters)

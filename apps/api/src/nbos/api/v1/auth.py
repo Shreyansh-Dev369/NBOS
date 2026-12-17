@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import secrets
+import uuid
 
 from fastapi import APIRouter, Depends, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -23,15 +24,23 @@ from nbos.schemas.auth import (
     AuthMeResponse,
     AuthSessionResponse,
     LoginRequest,
+    PasswordChangeRequest,
     RefreshRequest,
     RegisterRequest,
+    UserProfileUpdate,
+    UserRead,
+    UserSessionRead,
 )
 from nbos.services.auth_service import (
     build_user_memberships,
+    change_user_password,
+    list_user_sessions,
     login_user,
     logout_user_session,
     refresh_user_session,
     register_user,
+    revoke_user_session,
+    update_user_profile,
     user_to_schema,
 )
 
@@ -220,4 +229,76 @@ async def me(
         user=user_to_schema(principal.user),
         active_organization_id=principal.active_organization_id,
         memberships=memberships,
+    )
+
+
+@router.patch("/me", response_model=UserRead)
+async def update_me(
+    payload: UserProfileUpdate,
+    request: Request,
+    principal: AuthenticatedPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db_session),
+) -> UserRead:
+    updated = await update_user_profile(
+        session,
+        user=principal.user,
+        full_name=payload.full_name,
+        preferences=payload.preferences,
+        active_organization_id=principal.active_organization_id,
+        ip_address=get_client_ip(request),
+    )
+    return user_to_schema(updated)
+
+
+@router.post("/change-password", status_code=status.HTTP_204_NO_CONTENT)
+async def change_password_endpoint(
+    payload: PasswordChangeRequest,
+    request: Request,
+    principal: AuthenticatedPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db_session),
+) -> None:
+    await change_user_password(
+        session,
+        user=principal.user,
+        current_password=payload.current_password,
+        new_password=payload.new_password,
+        active_organization_id=principal.active_organization_id,
+        ip_address=get_client_ip(request),
+    )
+
+
+@router.get("/sessions", response_model=list[UserSessionRead])
+async def list_sessions_endpoint(
+    principal: AuthenticatedPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db_session),
+) -> list[UserSessionRead]:
+    rows = await list_user_sessions(session, user_id=principal.user.id)
+    return [
+        UserSessionRead(
+            id=row.id,
+            user_agent=row.user_agent,
+            ip_address=row.ip_address,
+            active_organization_id=row.active_organization_id,
+            last_used_at=row.last_used_at,
+            expires_at=row.expires_at,
+            created_at=row.created_at,
+            is_current=row.id == principal.session_id,
+        )
+        for row in rows
+    ]
+
+
+@router.post("/sessions/{session_id}/revoke", status_code=status.HTTP_204_NO_CONTENT)
+async def revoke_session_endpoint(
+    session_id: uuid.UUID,
+    request: Request,
+    principal: AuthenticatedPrincipal = Depends(get_current_principal),
+    session: AsyncSession = Depends(get_db_session),
+) -> None:
+    await revoke_user_session(
+        session,
+        user_id=principal.user.id,
+        target_session_id=session_id,
+        active_organization_id=principal.active_organization_id,
+        ip_address=get_client_ip(request),
     )

@@ -42,6 +42,7 @@ test.describe("Phase 2 Full-Stack End-to-End Business Flow", () => {
     await page.getByLabel(/email address/i).fill(empEmail);
     await page.getByRole("button", { name: /send invite/i }).click();
     const inviteTokenText = await page
+      .getByRole("main")
       .locator(".nbos-mono")
       .filter({ hasText: /^.{16,}$/ })
       .first()
@@ -64,7 +65,9 @@ test.describe("Phase 2 Full-Stack End-to-End Business Flow", () => {
 
     await page.locator("#ft-title").fill("Prepare CRM onboarding quote");
     await page.getByRole("button", { name: /create task/i }).click();
-    await expect(page.getByText("Prepare CRM onboarding quote")).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Prepare CRM onboarding quote" })
+    ).toBeVisible();
 
     // Create CRM Deal linked to Vance Manufacturing
     await page.goto("/app/crm");
@@ -91,7 +94,7 @@ test.describe("Phase 2 Full-Stack End-to-End Business Flow", () => {
     await page.getByRole("link", { name: "INV-0001" }).first().click();
     await page.locator("#pay-amt").fill("500.00");
     await page.getByRole("button", { name: /record payment/i }).click();
-    await expect(page.getByText(/700\.00/)).toBeVisible();
+    await expect(page.getByText(/700\.00/).first()).toBeVisible();
 
     // 5. Create Project -> Add Project Task -> Complete Project Task -> Verify 100% progress
     await page.goto("/app/projects");
@@ -103,16 +106,18 @@ test.describe("Phase 2 Full-Stack End-to-End Business Flow", () => {
     await page.getByRole("button", { name: /add task/i }).click();
     await page.getByLabel(/task title/i).fill("Configure customer SSO");
     await page.getByRole("button", { name: /^create task$/i }).click();
-    await expect(page.getByText("Configure customer SSO")).toBeVisible();
+    await expect(
+      page.getByRole("link", { name: "Configure customer SSO" })
+    ).toBeVisible();
 
     await page.getByRole("button", { name: /^Complete$/i }).click();
-    await expect(page.getByText("100%")).toBeVisible();
+    await expect(page.getByText("100%").first()).toBeVisible();
 
     // 6. Verify Owner Dashboard reflects actual cross-module figures
     await page.goto("/app");
     await expect(page.getByText("Finance Summary")).toBeVisible();
-    await expect(page.getByText(/500\.00/)).toBeVisible();
-    await expect(page.getByText(/700\.00/)).toBeVisible();
+    await expect(page.getByText(/500\.00/).first()).toBeVisible();
+    await expect(page.getByText(/700\.00/).first()).toBeVisible();
     await expect(page.getByText("Projects Delivery")).toBeVisible();
 
     // 7. Restricted Employee accepts invite and verifies finance summary is forbidden/hidden

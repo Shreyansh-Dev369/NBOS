@@ -21,6 +21,7 @@ from nbos.api.v1 import (
     projects,
     records,
     roles,
+    search,
     tasks,
 )
 
@@ -42,3 +43,4 @@ api_router.include_router(crm.router)
 api_router.include_router(dashboard.router)
 api_router.include_router(finance.router)
 api_router.include_router(projects.router)
+api_router.include_router(search.router)

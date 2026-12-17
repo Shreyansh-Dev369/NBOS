@@ -1,5 +1,8 @@
+"use client";
+
 import Link from "next/link";
 import type { ReactNode } from "react";
+import { Tooltip } from "@/components/ui/tooltip";
 
 export function ModuleNavItem({
   href,
@@ -8,6 +11,8 @@ export function ModuleNavItem({
   active = false,
   collapsed = false,
   badge,
+  status = "active",
+  statusNote,
   onClick,
 }: {
   href: string;
@@ -16,15 +21,53 @@ export function ModuleNavItem({
   active?: boolean;
   collapsed?: boolean;
   badge?: string | number;
+  status?: "active" | "planned";
+  statusNote?: string;
   onClick?: () => void;
 }) {
-  return (
+  if (status === "planned") {
+    const plannedNode = (
+      <div
+        aria-disabled="true"
+        data-status="planned"
+        className={`flex items-center gap-2.5 rounded-[var(--nbos-radius-sm)] px-3 py-2 text-[13px] font-medium text-[var(--nbos-shell-muted)]/65 cursor-not-allowed ${
+          collapsed ? "justify-center px-2" : ""
+        }`}
+      >
+        <span className="shrink-0 opacity-75">{icon}</span>
+        {!collapsed && (
+          <>
+            <span className="truncate">{label}</span>
+            <span className="nbos-mono ml-auto rounded-[var(--nbos-radius-xs)] border border-[var(--nbos-shell-border)] bg-[var(--nbos-shell-elevated)] px-1.5 py-0.5 text-[9.5px] font-semibold uppercase tracking-[0.04em] text-[var(--nbos-shell-muted)]">
+              Planned
+            </span>
+          </>
+        )}
+      </div>
+    );
+
+    if (collapsed) {
+      return (
+        <Tooltip
+          content={`${label} · ${statusNote ?? "Planned"}`}
+          side="right"
+          className="w-full"
+        >
+          <span className="block w-full">{plannedNode}</span>
+        </Tooltip>
+      );
+    }
+    return plannedNode;
+  }
+
+  const linkNode = (
     <Link
       href={href}
-      title={collapsed ? label : undefined}
       onClick={onClick}
       aria-current={active ? "page" : undefined}
-      className={`nbos-focusable group relative flex items-center gap-2.5 rounded-[var(--nbos-radius-sm)] px-3 py-2 text-[13px] transition-colors duration-[var(--nbos-duration-fast)] ${
+      aria-label={collapsed ? label : undefined}
+      data-nav-item="true"
+      className={`nbos-focusable group relative flex w-full items-center gap-2.5 rounded-[var(--nbos-radius-sm)] px-3 py-2 text-[13px] transition-colors duration-[var(--nbos-duration-fast)] ${
         collapsed ? "justify-center px-2" : ""
       } ${
         active
@@ -55,4 +98,14 @@ export function ModuleNavItem({
       )}
     </Link>
   );
+
+  if (collapsed) {
+    return (
+      <Tooltip content={label} side="right" className="w-full">
+        {linkNode}
+      </Tooltip>
+    );
+  }
+
+  return linkNode;
 }

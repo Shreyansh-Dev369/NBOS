@@ -2,24 +2,133 @@
 
 from __future__ import annotations
 
-from datetime import date
+import uuid
+from datetime import UTC, date, datetime, timedelta
+from decimal import Decimal
 
-from sqlalchemy import func, select
+from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.orm import selectinload
 
 from nbos.core.errors import ValidationError
-from nbos.db.models import Task
+from nbos.db.models import (
+    AuditEvent,
+    CRMInteraction,
+    ProjectActivity,
+    ProjectMilestone,
+    Task,
+    TaskActivity,
+    User,
+)
 from nbos.db.repository import TenantContext
+from nbos.schemas.crm import CRMInteractionRead
 from nbos.schemas.dashboard import (
+    CRMDashboardHighlights,
+    DashboardActivityItem,
+    DashboardAttentionItem,
+    DashboardMilestoneItem,
     DashboardSummaryRead,
+    FinanceDashboardHighlights,
     ProjectDashboardSummary,
     TaskDashboardSummary,
 )
-from nbos.services.crm_service import get_crm_analytics
+from nbos.services.crm_service import (
+    get_crm_analytics,
+    list_deals,
+    list_leads,
+)
 from nbos.services.erp_service import get_erp_summary
-from nbos.services.finance_service import get_finance_summary
+from nbos.services.finance_service import (
+    get_finance_summary,
+    list_invoices,
+    list_transactions,
+)
 from nbos.services.project_service import list_projects
 from nbos.services.task_service import list_tasks
+
+
+def _as_utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
+
+
+def _safe_entity_href(
+    *,
+    entity_type: str,
+    entity_id: str,
+    tenant: TenantContext,
+) -> tuple[str, str | None]:
+    """Resolve module code and safe clickable href only when caller can view that module."""
+    mapping: dict[str, tuple[str, str, str]] = {
+        "task": ("tasks", "tasks.read", f"/app/tasks/{entity_id}"),
+        "project": ("projects", "projects.read", f"/app/projects/{entity_id}"),
+        "crm_lead": ("crm", "crm.read", f"/app/crm/leads/{entity_id}"),
+        "lead": ("crm", "crm.read", f"/app/crm/leads/{entity_id}"),
+        "crm_deal": ("crm", "crm.read", f"/app/crm/deals/{entity_id}"),
+        "deal": ("crm", "crm.read", f"/app/crm/deals/{entity_id}"),
+        "crm_contact": ("crm", "crm.read", "/app/crm"),
+        "crm_company": ("crm", "crm.read", "/app/crm"),
+        "finance_invoice": ("finance", "finance.read", f"/app/finance/invoices/{entity_id}"),
+        "finance_transaction": ("finance", "finance.read", "/app/finance"),
+        "erp_product": ("erp_core", "erp_core.read", "/app/erp"),
+        "erp_customer": ("erp_core", "erp_core.read", "/app/erp"),
+        "erp_vendor": ("erp_core", "erp_core.read", "/app/erp"),
+        "erp_sale": ("erp_core", "erp_core.read", "/app/erp"),
+        "erp_purchase": ("erp_core", "erp_core.read", "/app/erp"),
+        "ai_knowledge_source": ("ai_assistant", "ai.use", f"/app/ai/knowledge/{entity_id}"),
+        "ai_action_proposal": ("ai_assistant", "ai.use", "/app/ai/actions"),
+    }
+    entry = mapping.get(entity_type)
+    if entry is None:
+        if entity_type == "organization":
+            return "platform", "/app/settings"
+        if entity_type in {"membership", "invitation"} and "members.read" in tenant.permissions:
+            return "platform", "/app/team"
+        if entity_type == "role" and "roles.read" in tenant.permissions:
+            return "platform", "/app/roles"
+        return "platform", None
+
+    mod_code, req_perm, href = entry
+    if mod_code in tenant.enabled_modules and req_perm in tenant.permissions:
+        return mod_code, href if entity_id else None
+    return mod_code, None
+
+
+def _humanize_audit_action(action: str, entity_type: str) -> str:
+    labels: dict[str, str] = {
+        "organization.create": "Created workspace",
+        "organization.update": "Updated organization settings",
+        "module.configure": "Updated module configuration",
+        "member.update": "Updated team membership",
+        "invitation.create": "Sent team invitation",
+        "invitation.accept": "Accepted team invitation",
+        "role.create": "Created custom role",
+        "task.create": "Created task",
+        "task.update": "Updated task",
+        "task.delete": "Deleted task",
+        "task.comment": "Commented on task",
+        "crm.lead.create": "Created CRM lead",
+        "crm.lead.update": "Updated CRM lead",
+        "crm.lead.convert": "Converted lead to customer",
+        "crm.deal.create": "Created CRM deal",
+        "crm.deal.update": "Updated CRM deal",
+        "crm.interaction.create": "Logged CRM interaction",
+        "finance.transaction.create": "Recorded finance transaction",
+        "finance.transaction.update": "Updated finance transaction",
+        "finance.invoice.create": "Created invoice",
+        "finance.invoice.issue": "Issued invoice",
+        "finance.invoice.void": "Voided invoice",
+        "finance.payment.record": "Recorded invoice payment",
+        "project.create": "Created project",
+        "project.update": "Updated project",
+        "project.member.add": "Added project member",
+        "project.milestone.create": "Created milestone",
+        "auth.login": "Signed in",
+        "auth.profile.update": "Updated profile",
+        "auth.password.change": "Changed password",
+    }
+    return labels.get(action, f"{action.replace('.', ' ')} ({entity_type.replace('_', ' ')})")
 
 
 async def get_dashboard_summary(
@@ -32,78 +141,464 @@ async def get_dashboard_summary(
     if date_from is not None and date_to is not None and date_to < date_from:
         raise ValidationError("date_to must be on or after date_from.")
 
+    now = datetime.now(UTC)
+    today = now.date()
+    attention_items: list[DashboardAttentionItem] = []
+
+    # 1. Tasks Summary
     tasks_summary: TaskDashboardSummary | None = None
-    if (
-        "tasks" in tenant.enabled_modules
-        and "tasks.read" in tenant.permissions
-    ):
-        task_list = await list_tasks(session, tenant=tenant, view="all", limit=5, offset=0)
-        my_open_count = int(
-            (
-                await session.execute(
-                    select(func.count(Task.id)).where(
-                        Task.organization_id == tenant.organization_id,
-                        Task.assignee_user_id == tenant.user_id,
-                        Task.status.notin_(("completed", "cancelled")),
-                    )
-                )
-            ).scalar_one()
+    if "tasks" in tenant.enabled_modules and "tasks.read" in tenant.permissions:
+        task_list = await list_tasks(session, tenant=tenant, view="all", limit=6, offset=0)
+        my_list = await list_tasks(
+            session,
+            tenant=tenant,
+            view="my",
+            sort_by="due_at",
+            sort_dir="asc",
+            limit=6,
+            offset=0,
         )
+        overdue_list = await list_tasks(
+            session,
+            tenant=tenant,
+            view="overdue",
+            sort_by="due_at",
+            sort_dir="asc",
+            limit=6,
+            offset=0,
+        )
+
+        caller_tasks = (
+            await session.execute(
+                select(Task.status, Task.due_at).where(
+                    Task.organization_id == tenant.organization_id,
+                    Task.assignee_user_id == tenant.user_id,
+                )
+            )
+        ).all()
+
+        my_open_count = 0
+        my_due_today_count = 0
+        my_overdue_count = 0
+        my_completed_count = 0
+        for t_status, t_due in caller_tasks:
+            if t_status == "completed":
+                my_completed_count += 1
+            elif t_status != "cancelled":
+                my_open_count += 1
+                due_utc = _as_utc(t_due)
+                if due_utc is not None:
+                    if due_utc < now:
+                        my_overdue_count += 1
+                    if due_utc.date() == today:
+                        my_due_today_count += 1
+
         tasks_summary = TaskDashboardSummary(
             counts=task_list.summary,
             my_open_count=my_open_count,
+            my_due_today_count=my_due_today_count,
+            my_overdue_count=my_overdue_count,
+            my_completed_count=my_completed_count,
             recent_tasks=task_list.items,
+            my_tasks=my_list.items,
+            overdue_tasks=overdue_list.items,
         )
 
+        for t in overdue_list.items[:4]:
+            attention_items.append(
+                DashboardAttentionItem(
+                    id=f"task-{t.id}",
+                    kind="crm_followup" if t.source_module == "crm" else "overdue_task",
+                    severity="danger",
+                    module_code="crm" if t.source_module == "crm" else "tasks",
+                    title=t.title,
+                    subtitle=f"{t.assignee_name or 'Unassigned'} · {t.priority} priority",
+                    meta="Overdue task",
+                    href=f"/app/tasks/{t.id}",
+                    due_at=t.due_at.isoformat() if t.due_at else None,
+                )
+            )
+
+    # 2. ERP Summary
     erp_summary = None
-    if (
-        "erp_core" in tenant.enabled_modules
-        and "erp_core.read" in tenant.permissions
-    ):
+    if "erp_core" in tenant.enabled_modules and "erp_core.read" in tenant.permissions:
         erp_summary = await get_erp_summary(
             session, tenant=tenant, date_from=date_from, date_to=date_to
         )
 
+    # 3. CRM Summary + Highlights
     crm_summary = None
-    if (
-        "crm" in tenant.enabled_modules
-        and "crm.read" in tenant.permissions
-    ):
-        crm_summary = await get_crm_analytics(session, tenant=tenant)
+    crm_highlights: CRMDashboardHighlights | None = None
+    if "crm" in tenant.enabled_modules and "crm.read" in tenant.permissions:
+        crm_summary = await get_crm_analytics(
+            session, tenant=tenant, date_from=date_from, date_to=date_to
+        )
+        leads_rows, _ = await list_leads(session, tenant=tenant, limit=5, offset=0)
+        deals_rows, _ = await list_deals(session, tenant=tenant, limit=5, offset=0)
+        inter_rows = (
+            await session.execute(
+                select(CRMInteraction)
+                .where(CRMInteraction.organization_id == tenant.organization_id)
+                .options(selectinload(CRMInteraction.actor))
+                .order_by(CRMInteraction.occurred_at.desc())
+                .limit(5)
+            )
+        ).scalars().all()
 
+        followups_due_count = 0
+        if "tasks" in tenant.enabled_modules and "tasks.read" in tenant.permissions:
+            soon_cutoff = now + timedelta(days=3)
+            crm_open_tasks = (
+                await session.execute(
+                    select(Task)
+                    .where(
+                        Task.organization_id == tenant.organization_id,
+                        Task.source_module == "crm",
+                        Task.status.notin_(("completed", "cancelled")),
+                        Task.due_at.is_not(None),
+                    )
+                    .options(selectinload(Task.assignee))
+                    .order_by(Task.due_at.asc())
+                    .limit(10)
+                )
+            ).scalars().all()
+            for ct in crm_open_tasks:
+                ct_due = _as_utc(ct.due_at)
+                if ct_due is not None and ct_due <= soon_cutoff:
+                    followups_due_count += 1
+                    if ct_due >= now:
+                        attention_items.append(
+                            DashboardAttentionItem(
+                                id=f"crm-fu-{ct.id}",
+                                kind="crm_followup",
+                                severity="warning",
+                                module_code="crm",
+                                title=ct.title,
+                                subtitle=ct.assignee.full_name if ct.assignee else "CRM follow-up",
+                                meta=f"Due {ct_due.date().isoformat()}",
+                                href=f"/app/tasks/{ct.id}",
+                                due_at=ct_due.isoformat(),
+                            )
+                        )
+
+        crm_highlights = CRMDashboardHighlights(
+            followups_due_count=followups_due_count,
+            recent_leads=leads_rows,
+            recent_deals=deals_rows,
+            recent_interactions=[
+                CRMInteractionRead(
+                    id=ir.id,
+                    entity_type=ir.entity_type,
+                    entity_id=ir.entity_id,
+                    interaction_type=ir.interaction_type,
+                    subject=ir.subject,
+                    body=ir.body,
+                    actor_user_id=ir.actor_user_id,
+                    actor_name=ir.actor.full_name if ir.actor else "System",
+                    occurred_at=ir.occurred_at,
+                )
+                for ir in inter_rows
+            ],
+        )
+
+    # 4. Finance Summary + Highlights
     finance_summary = None
-    if (
-        "finance" in tenant.enabled_modules
-        and "finance.read" in tenant.permissions
-    ):
+    finance_highlights: FinanceDashboardHighlights | None = None
+    if "finance" in tenant.enabled_modules and "finance.read" in tenant.permissions:
         finance_summary = await get_finance_summary(
             session, tenant=tenant, date_from=date_from, date_to=date_to
         )
+        recent_txs, _ = await list_transactions(
+            session,
+            tenant=tenant,
+            date_from=date_from,
+            date_to=date_to,
+            limit=5,
+            offset=0,
+        )
+        all_invs, _ = await list_invoices(session, tenant=tenant, limit=100, offset=0)
+        outstanding_invs = sorted(
+            [
+                inv
+                for inv in all_invs
+                if inv.status in {"issued", "partially_paid"}
+                and Decimal(str(inv.balance_due)) > Decimal("0.00")
+            ],
+            key=lambda i: i.due_date,
+        )[:6]
+        finance_highlights = FinanceDashboardHighlights(
+            recent_transactions=recent_txs,
+            outstanding_invoices=outstanding_invs,
+        )
 
+        for inv in outstanding_invs[:4]:
+            attention_items.append(
+                DashboardAttentionItem(
+                    id=f"inv-{inv.id}",
+                    kind="overdue_invoice" if inv.is_overdue else "unpaid_invoice",
+                    severity="danger" if inv.is_overdue else "warning",
+                    module_code="finance",
+                    title=f"{inv.invoice_number} · {inv.customer_name}",
+                    subtitle=f"Due {inv.due_date.isoformat()}",
+                    meta=f"{inv.currency} {inv.balance_due}",
+                    href=f"/app/finance/invoices/{inv.id}",
+                    due_at=inv.due_date.isoformat(),
+                )
+            )
+
+    # 5. Projects Summary (object-level RBAC enforced via list_projects)
     projects_summary: ProjectDashboardSummary | None = None
-    if (
-        "projects" in tenant.enabled_modules
-        and "projects.read" in tenant.permissions
-    ):
+    accessible_project_ids: list[uuid.UUID] = []
+    if "projects" in tenant.enabled_modules and "projects.read" in tenant.permissions:
         projects_list, total_projects = await list_projects(
             session, tenant=tenant, limit=200, offset=0
         )
+        accessible_project_ids = [p.id for p in projects_list]
         active_projects = sum(1 for p in projects_list if p.status == "active")
         completed_projects = sum(1 for p in projects_list if p.status == "completed")
+        delayed_projects = [
+            p
+            for p in projects_list
+            if p.status == "active"
+            and (
+                (p.target_end_date is not None and p.target_end_date < today)
+                or p.overdue_tasks > 0
+            )
+        ]
         overdue_tasks_count = sum(p.overdue_tasks for p in projects_list)
         avg_progress = (
             round(sum(p.progress_percent for p in projects_list) / len(projects_list))
             if projects_list
             else 0
         )
+
+        project_lookup = {p.id: p for p in projects_list}
+        upcoming_milestones: list[DashboardMilestoneItem] = []
+        if accessible_project_ids:
+            ms_rows = (
+                await session.execute(
+                    select(ProjectMilestone)
+                    .where(
+                        ProjectMilestone.organization_id == tenant.organization_id,
+                        ProjectMilestone.project_id.in_(accessible_project_ids),
+                        ProjectMilestone.status == "open",
+                    )
+                    .order_by(ProjectMilestone.due_date.asc(), ProjectMilestone.created_at.asc())
+                    .limit(6)
+                )
+            ).scalars().all()
+            for ms in ms_rows:
+                proj = project_lookup.get(ms.project_id)
+                if proj is None:
+                    continue
+                upcoming_milestones.append(
+                    DashboardMilestoneItem(
+                        id=ms.id,
+                        project_id=ms.project_id,
+                        project_code=proj.code,
+                        project_name=proj.name,
+                        title=ms.title,
+                        due_date=ms.due_date,
+                        status=ms.status,
+                    )
+                )
+                if ms.due_date is not None and ms.due_date <= today + timedelta(days=14):
+                    attention_items.append(
+                        DashboardAttentionItem(
+                            id=f"ms-{ms.id}",
+                            kind="upcoming_milestone",
+                            severity="danger" if ms.due_date < today else "info",
+                            module_code="projects",
+                            title=f"{ms.title} ({proj.code})",
+                            subtitle=proj.name,
+                            meta=f"Due {ms.due_date.isoformat()}",
+                            href=f"/app/projects/{proj.id}",
+                            due_at=ms.due_date.isoformat(),
+                        )
+                    )
+
+        for dp in delayed_projects[:3]:
+            attention_items.append(
+                DashboardAttentionItem(
+                    id=f"proj-{dp.id}",
+                    kind="delayed_project",
+                    severity="warning",
+                    module_code="projects",
+                    title=f"{dp.code} — {dp.name}",
+                    subtitle=f"{dp.progress_percent}% progress · {dp.overdue_tasks} overdue tasks",
+                    meta="Delayed",
+                    href=f"/app/projects/{dp.id}",
+                    due_at=dp.target_end_date.isoformat() if dp.target_end_date else None,
+                )
+            )
+
         projects_summary = ProjectDashboardSummary(
             total_projects=total_projects,
             active_projects=active_projects,
             completed_projects=completed_projects,
+            delayed_projects_count=len(delayed_projects),
             overdue_tasks_count=overdue_tasks_count,
             average_progress_percent=avg_progress,
             recent_projects=projects_list[:5],
+            upcoming_milestones=upcoming_milestones,
         )
+
+    # Sort attention items deterministically: danger > warning > info
+    severity_rank = {"danger": 0, "warning": 1, "info": 2}
+    attention_items.sort(
+        key=lambda item: (severity_rank.get(item.severity, 3), item.due_at or "9999-12-31")
+    )
+
+    # 6. Permission-Safe Business Activity Feed
+    recent_activity: list[DashboardActivityItem] = []
+    if "audit.read" in tenant.permissions:
+        audit_rows = (
+            await session.execute(
+                select(AuditEvent)
+                .where(AuditEvent.organization_id == tenant.organization_id)
+                .order_by(AuditEvent.created_at.desc())
+                .limit(15)
+            )
+        ).scalars().all()
+
+        actor_ids = list({ev.actor_user_id for ev in audit_rows if ev.actor_user_id is not None})
+        actor_names: dict[uuid.UUID, str] = {}
+        if actor_ids:
+            user_rows = (
+                await session.execute(
+                    select(User.id, User.full_name).where(User.id.in_(actor_ids))
+                )
+            ).all()
+            actor_names = {uid: fname for uid, fname in user_rows}
+
+        for ev in audit_rows:
+            mod_code, href = _safe_entity_href(
+                entity_type=ev.entity_type,
+                entity_id=ev.entity_id,
+                tenant=tenant,
+            )
+            # Do not expose module records if caller lacks that module's read permission
+            if mod_code not in {"platform", ""} and f"{mod_code}.read" not in tenant.permissions:
+                continue
+            label_meta = (
+                ev.metadata_json.get("title")
+                or ev.metadata_json.get("invoice_number")
+                or ev.metadata_json.get("name")
+                or ev.entity_type.replace("_", " ")
+            )
+            recent_activity.append(
+                DashboardActivityItem(
+                    id=str(ev.id),
+                    event=_humanize_audit_action(ev.action, ev.entity_type),
+                    entity_type=ev.entity_type,
+                    entity_label=str(label_meta),
+                    actor_name=(
+                        actor_names.get(ev.actor_user_id, "Team member")
+                        if ev.actor_user_id
+                        else "System"
+                    ),
+                    outcome=ev.outcome,
+                    module_code=mod_code,
+                    href=href,
+                    created_at=ev.created_at,
+                )
+            )
+            if len(recent_activity) >= 10:
+                break
+    else:
+        # Aggregate operational activity strictly from permitted modules
+        collected: list[DashboardActivityItem] = []
+        if "tasks" in tenant.enabled_modules and "tasks.read" in tenant.permissions:
+            task_acts = (
+                await session.execute(
+                    select(TaskActivity)
+                    .where(TaskActivity.organization_id == tenant.organization_id)
+                    .options(selectinload(TaskActivity.actor))
+                    .order_by(TaskActivity.created_at.desc())
+                    .limit(6)
+                )
+            ).scalars().all()
+            for ta in task_acts:
+                collected.append(
+                    DashboardActivityItem(
+                        id=f"ta-{ta.id}",
+                        event=ta.summary,
+                        entity_type="task",
+                        entity_label=ta.event_type.replace("_", " "),
+                        actor_name=ta.actor.full_name if ta.actor else "System",
+                        outcome="success",
+                        module_code="tasks",
+                        href=f"/app/tasks/{ta.task_id}",
+                        created_at=ta.created_at,
+                    )
+                )
+
+        if (
+            "projects" in tenant.enabled_modules
+            and "projects.read" in tenant.permissions
+            and accessible_project_ids
+        ):
+            proj_acts = (
+                await session.execute(
+                    select(ProjectActivity)
+                    .where(
+                        ProjectActivity.organization_id == tenant.organization_id,
+                        ProjectActivity.project_id.in_(accessible_project_ids),
+                    )
+                    .options(selectinload(ProjectActivity.actor))
+                    .order_by(ProjectActivity.created_at.desc())
+                    .limit(6)
+                )
+            ).scalars().all()
+            for pa in proj_acts:
+                collected.append(
+                    DashboardActivityItem(
+                        id=f"pa-{pa.id}",
+                        event=pa.summary,
+                        entity_type="project",
+                        entity_label=pa.event_type.replace("_", " "),
+                        actor_name=pa.actor.full_name if pa.actor else "System",
+                        outcome="success",
+                        module_code="projects",
+                        href=f"/app/projects/{pa.project_id}",
+                        created_at=pa.created_at,
+                    )
+                )
+
+        if "crm" in tenant.enabled_modules and "crm.read" in tenant.permissions:
+            crm_acts = (
+                await session.execute(
+                    select(CRMInteraction)
+                    .where(CRMInteraction.organization_id == tenant.organization_id)
+                    .options(selectinload(CRMInteraction.actor))
+                    .order_by(CRMInteraction.occurred_at.desc())
+                    .limit(5)
+                )
+            ).scalars().all()
+            for ca in crm_acts:
+                href = (
+                    f"/app/crm/leads/{ca.entity_id}"
+                    if ca.entity_type == "lead"
+                    else f"/app/crm/deals/{ca.entity_id}"
+                    if ca.entity_type == "deal"
+                    else "/app/crm"
+                )
+                collected.append(
+                    DashboardActivityItem(
+                        id=f"ca-{ca.id}",
+                        event=ca.subject,
+                        entity_type=ca.entity_type,
+                        entity_label=ca.interaction_type,
+                        actor_name=ca.actor.full_name if ca.actor else "System",
+                        outcome="success",
+                        module_code="crm",
+                        href=href,
+                        created_at=ca.occurred_at,
+                    )
+                )
+
+        collected.sort(key=lambda x: _as_utc(x.created_at) or now, reverse=True)
+        recent_activity = collected[:10]
 
     return DashboardSummaryRead(
         organization_id=tenant.organization_id,
@@ -112,6 +607,10 @@ async def get_dashboard_summary(
         tasks=tasks_summary,
         erp=erp_summary,
         crm=crm_summary,
+        crm_highlights=crm_highlights,
         finance=finance_summary,
+        finance_highlights=finance_highlights,
         projects=projects_summary,
+        attention_items=attention_items[:10],
+        recent_activity=recent_activity,
     )

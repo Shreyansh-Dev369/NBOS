@@ -82,3 +82,28 @@ async def mark_notification_read(
         notification.read_at = datetime.now(UTC)
         await session.flush()
     return notification
+
+
+async def mark_all_notifications_read(
+    session: AsyncSession,
+    *,
+    tenant: TenantContext,
+) -> int:
+    now = datetime.now(UTC)
+    rows = (
+        await session.execute(
+            select(Notification).where(
+                Notification.organization_id == tenant.organization_id,
+                Notification.recipient_user_id == tenant.user_id,
+                Notification.read_at.is_(None),
+            )
+        )
+    ).scalars().all()
+    updated = 0
+    for row in rows:
+        if not row.required_permission or row.required_permission in tenant.permissions:
+            row.read_at = now
+            updated += 1
+    if updated > 0:
+        await session.flush()
+    return updated

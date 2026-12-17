@@ -4,6 +4,40 @@ export interface UserSummary {
   full_name: string;
   is_active: boolean;
   created_at: string;
+  preferences?: Record<string, unknown>;
+}
+
+export interface UserSessionRead {
+  id: string;
+  user_agent: string;
+  ip_address: string;
+  active_organization_id: string | null;
+  last_used_at: string;
+  expires_at: string;
+  created_at: string;
+  is_current: boolean;
+}
+
+export interface SearchResultItem {
+  id: string;
+  entity_type: string;
+  module_code: string;
+  title: string;
+  subtitle: string;
+  badge: string;
+  href: string;
+}
+
+export interface SearchResultGroup {
+  group_key: string;
+  label: string;
+  items: SearchResultItem[];
+}
+
+export interface GlobalSearchResponse {
+  query: string;
+  total: number;
+  groups: SearchResultGroup[];
 }
 
 export interface MembershipSummary {
@@ -852,16 +886,69 @@ export interface TaskSummaryCounts {
 export interface TaskDashboardSummary {
   counts: TaskSummaryCounts;
   my_open_count: number;
+  my_due_today_count?: number;
+  my_overdue_count?: number;
+  my_completed_count?: number;
   recent_tasks: TaskRead[];
+  my_tasks?: TaskRead[];
+  overdue_tasks?: TaskRead[];
+}
+
+export interface DashboardMilestoneItem {
+  id: string;
+  project_id: string;
+  project_code: string;
+  project_name: string;
+  title: string;
+  due_date: string | null;
+  status: string;
 }
 
 export interface ProjectDashboardSummary {
   total_projects: number;
   active_projects: number;
   completed_projects: number;
+  delayed_projects_count?: number;
   overdue_tasks_count: number;
   average_progress_percent: number;
   recent_projects: ProjectRead[];
+  upcoming_milestones?: DashboardMilestoneItem[];
+}
+
+export interface CRMDashboardHighlights {
+  followups_due_count: number;
+  recent_leads: CRMLeadRead[];
+  recent_deals: CRMDealRead[];
+  recent_interactions: CRMInteractionRead[];
+}
+
+export interface FinanceDashboardHighlights {
+  recent_transactions: FinanceTransactionRead[];
+  outstanding_invoices: FinanceInvoiceRead[];
+}
+
+export interface DashboardAttentionItem {
+  id: string;
+  kind: string;
+  severity: "danger" | "warning" | "info" | string;
+  module_code: string;
+  title: string;
+  subtitle: string;
+  meta: string;
+  href: string;
+  due_at?: string | null;
+}
+
+export interface DashboardActivityItem {
+  id: string;
+  event: string;
+  entity_type: string;
+  entity_label: string;
+  actor_name: string;
+  outcome: string;
+  module_code: string;
+  href: string | null;
+  created_at: string;
 }
 
 export interface DashboardSummaryRead {
@@ -871,6 +958,10 @@ export interface DashboardSummaryRead {
   tasks: TaskDashboardSummary | null;
   erp: ERPOverviewSummary | null;
   crm: CRMAnalyticsSummary | null;
+  crm_highlights?: CRMDashboardHighlights | null;
   finance: FinanceSummaryRead | null;
+  finance_highlights?: FinanceDashboardHighlights | null;
   projects: ProjectDashboardSummary | null;
+  attention_items?: DashboardAttentionItem[];
+  recent_activity?: DashboardActivityItem[];
 }
