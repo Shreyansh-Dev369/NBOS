@@ -204,6 +204,20 @@ class ERPSaleRead(BaseModel):
     created_at: datetime
 
 
+class ERPLinkedProjectRead(BaseModel):
+    id: uuid.UUID
+    code: str
+    name: str
+    status: str
+    priority: str
+    progress_percent: int
+    target_end_date: date | None = None
+
+
+class ERPSaleDetailRead(ERPSaleRead):
+    linked_projects: list[ERPLinkedProjectRead] = Field(default_factory=list)
+
+
 class ERPPurchaseCreate(BaseModel):
     reference_number: str | None = Field(default=None, min_length=2, max_length=48)
     vendor_id: uuid.UUID
@@ -302,6 +316,7 @@ class ERPCustomerDetailRead(ERPCustomerRead):
     crm_contacts: list[ERPCustomerLinkedContactRead] = Field(default_factory=list)
     crm_deals: list[ERPCustomerLinkedDealRead] = Field(default_factory=list)
     crm_interactions: list[CRMInteractionRead] = Field(default_factory=list)
+    projects: list[ERPLinkedProjectRead] = Field(default_factory=list)
 
 
 class ERPOverviewSummary(BaseModel):

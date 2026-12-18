@@ -1,12 +1,15 @@
 "use client";
 
-import { useState, type FormEvent } from "react";
+import { useEffect, useState, type FormEvent } from "react";
 import { Button } from "@/components/ui/button";
 import { Dialog } from "@/components/ui/dialog";
 import { FormField, Input, Select, Textarea } from "@/components/ui/form-field";
 import { ErrorState } from "@/components/ui/state-view";
 import { useToast } from "@/components/ui/toast";
+import { useAuth } from "@/lib/auth-context";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
+import { orgDateInputToDueIso } from "@/lib/project-task-utils";
+import type { OrganizationRead, PaginatedResponse, ProjectRead } from "@/lib/types";
 
 export type QuickCreateKind = "task" | "lead" | "project" | "expense";
 
@@ -53,8 +56,34 @@ export function QuickCreateModal({
   onCreated?: (kind: QuickCreateKind) => void;
 }) {
   const { notify } = useToast();
+  const { hasPermission, isModuleEnabled } = useAuth();
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [projects, setProjects] = useState<ProjectRead[]>([]);
+  const [orgTimezone, setOrgTimezone] = useState<string>("UTC");
+
+  const canReadProjects = isModuleEnabled("projects") && hasPermission("projects.read");
+
+  useEffect(() => {
+    if (!kind || !organizationId) return;
+    let active = true;
+    (async () => {
+      const [orgData, projData] = await Promise.all([
+        apiFetch<OrganizationRead>(`/api/v1/organizations/${organizationId}`).catch(() => null),
+        kind === "task" && canReadProjects
+          ? apiFetch<PaginatedResponse<ProjectRead>>(
+              `/api/v1/organizations/${organizationId}/projects?limit=100`
+            ).catch(() => null)
+          : Promise.resolve(null),
+      ]);
+      if (!active) return;
+      if (orgData?.timezone) setOrgTimezone(orgData.timezone);
+      setProjects(projData?.items ?? []);
+    })();
+    return () => {
+      active = false;
+    };
+  }, [kind, organizationId, canReadProjects]);
 
   if (!kind) return null;
   const meta = MODAL_META[kind];
@@ -72,6 +101,9 @@ export function QuickCreateModal({
     try {
       if (kind === "task") {
         const dueDate = String(fd.get("due_date") || "").trim();
+        const startDate = String(fd.get("start_date") || "").trim();
+        const estHours = String(fd.get("estimated_hours") || "").trim();
+        const projId = String(fd.get("project_id") || "").trim();
         const assignToMe = fd.get("assign_to_me") === "on";
         await apiFetch(`/api/v1/organizations/${organizationId}/tasks`, {
           method: "POST",
@@ -79,7 +111,10 @@ export function QuickCreateModal({
             title: String(fd.get("title") || "").trim(),
             description: String(fd.get("description") || "").trim(),
             priority: String(fd.get("priority") || "medium"),
-            due_at: dueDate ? new Date(`${dueDate}T17:00:00Z`).toISOString() : null,
+            start_date: startDate || null,
+            due_at: orgDateInputToDueIso(dueDate, orgTimezone),
+            estimated_hours: estHours || null,
+            project_id: projId || null,
             assignee_user_id:
               assignToMe && defaultAssigneeUserId ? defaultAssigneeUserId : null,
           }),
@@ -98,6 +133,7 @@ export function QuickCreateModal({
         });
         notify({ title: "CRM lead added", tone: "success" });
       } else if (kind === "project") {
+        const startDate = String(fd.get("start_date") || "").trim();
         const targetEnd = String(fd.get("target_end_date") || "").trim();
         await apiFetch(`/api/v1/organizations/${organizationId}/projects`, {
           method: "POST",
@@ -105,6 +141,8 @@ export function QuickCreateModal({
             name: String(fd.get("name") || "").trim(),
             description: String(fd.get("description") || "").trim(),
             status: String(fd.get("status") || "active"),
+            priority: String(fd.get("priority") || "medium"),
+            start_date: startDate || null,
             target_end_date: targetEnd || null,
           }),
         });
@@ -170,7 +208,32 @@ export function QuickCreateModal({
               <FormField label="Due Date" htmlFor="qc-task-due">
                 <Input id="qc-task-due" name="due_date" type="date" />
               </FormField>
+              <FormField label="Start Date" htmlFor="qc-task-start">
+                <Input id="qc-task-start" name="start_date" type="date" />
+              </FormField>
+              <FormField label="Est. Hours" htmlFor="qc-task-hours">
+                <Input
+                  id="qc-task-hours"
+                  name="estimated_hours"
+                  type="number"
+                  min="0"
+                  step="0.25"
+                  placeholder="4.0"
+                />
+              </FormField>
             </div>
+            {canReadProjects && (
+              <FormField label="Project (Optional)" htmlFor="qc-task-project">
+                <Select id="qc-task-project" name="project_id" defaultValue="">
+                  <option value="">Standalone task (no project)</option>
+                  {projects.map((p) => (
+                    <option key={p.id} value={p.id}>
+                      {p.code} — {p.name}
+                    </option>
+                  ))}
+                </Select>
+              </FormField>
+            )}
             <FormField label="Description" htmlFor="qc-task-desc">
               <Textarea
                 id="qc-task-desc"
@@ -247,9 +310,21 @@ export function QuickCreateModal({
             <div className="grid gap-3 sm:grid-cols-2">
               <FormField label="Status" htmlFor="qc-proj-status">
                 <Select id="qc-proj-status" name="status" defaultValue="active">
+                  <option value="planned">Planned</option>
                   <option value="active">Active</option>
                   <option value="on_hold">On Hold</option>
                 </Select>
+              </FormField>
+              <FormField label="Priority" htmlFor="qc-proj-priority">
+                <Select id="qc-proj-priority" name="priority" defaultValue="medium">
+                  <option value="low">Low</option>
+                  <option value="medium">Medium</option>
+                  <option value="high">High</option>
+                  <option value="urgent">Urgent</option>
+                </Select>
+              </FormField>
+              <FormField label="Start Date" htmlFor="qc-proj-start">
+                <Input id="qc-proj-start" name="start_date" type="date" />
               </FormField>
               <FormField label="Target End Date" htmlFor="qc-proj-end">
                 <Input id="qc-proj-end" name="target_end_date" type="date" />

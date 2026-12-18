@@ -11,7 +11,12 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlalchemy.sql.elements import ColumnElement
 
-from nbos.core.errors import ConflictError, NotFoundError, ValidationError
+from nbos.core.errors import (
+    AuthorizationError,
+    ConflictError,
+    NotFoundError,
+    ValidationError,
+)
 from nbos.db.models import (
     CRMCompany,
     CRMContact,
@@ -22,6 +27,7 @@ from nbos.db.models import (
     CRMPipelineStage,
     ERPCustomer,
     Membership,
+    Project,
     Task,
     TaskLabelLink,
 )
@@ -38,7 +44,9 @@ from nbos.schemas.crm import (
     CRMContactRead,
     CRMContactUpdate,
     CRMDealCreate,
+    CRMDealCreateProjectRequest,
     CRMDealDetailRead,
+    CRMDealLinkedProjectRead,
     CRMDealRead,
     CRMDealUpdate,
     CRMFollowUpTaskCreate,
@@ -54,6 +62,7 @@ from nbos.schemas.crm import (
     CRMPipelineStageRead,
     CRMStageAnalytics,
 )
+from nbos.schemas.projects import ProjectCreate, ProjectDetailRead
 from nbos.schemas.tasks import TaskCreate, TaskRead
 from nbos.services._helpers import (
     escape_like,
@@ -64,6 +73,11 @@ from nbos.services._helpers import (
 from nbos.services.audit_service import record_audit_event
 from nbos.services.erp_service import find_or_create_customer_internal
 from nbos.services.notification_service import create_notification_if_absent
+from nbos.services.project_service import (
+    create_project_internal,
+    get_project_detail,
+    list_projects,
+)
 from nbos.services.task_service import _to_task_read, create_task_internal
 
 _DEFAULT_STAGES: tuple[tuple[str, str, int, bool, bool], ...] = (
@@ -1587,10 +1601,29 @@ async def get_deal_detail(
         entity_type="deal",
         entity_id=deal.id,
     )
+    linked_project: CRMDealLinkedProjectRead | None = None
+    if "projects" in tenant.enabled_modules and "projects.read" in tenant.permissions:
+        proj_rows, _ = await list_projects(
+            session,
+            tenant=tenant,
+            source_deal_id=deal.id,
+            limit=1,
+            offset=0,
+        )
+        if proj_rows:
+            p0 = proj_rows[0]
+            linked_project = CRMDealLinkedProjectRead(
+                id=p0.id,
+                code=p0.code,
+                name=p0.name,
+                status=p0.status,
+                progress_percent=p0.progress_percent,
+            )
     return CRMDealDetailRead(
         **_to_deal_read(deal).model_dump(),
         interactions=interactions,
         tasks=tasks,
+        linked_project=linked_project,
     )
 
 
@@ -1760,6 +1793,113 @@ async def delete_deal(
     )
     await session.delete(deal)
     await session.commit()
+
+
+async def create_project_from_deal(
+    session: AsyncSession,
+    *,
+    tenant: TenantContext,
+    deal_id: uuid.UUID,
+    payload: CRMDealCreateProjectRequest,
+    ip_address: str,
+) -> tuple[ProjectDetailRead, bool]:
+    """Launch a delivery project from a won CRM deal (idempotent per deal)."""
+    if "crm.read" not in tenant.permissions:
+        raise AuthorizationError("CRM read permission is required to view this deal.")
+    if "projects.write" not in tenant.permissions:
+        raise AuthorizationError("Project write permission is required to launch a project.")
+
+    deal = (
+        await session.execute(
+            select(CRMDeal)
+            .where(CRMDeal.id == deal_id, CRMDeal.organization_id == tenant.organization_id)
+            .options(
+                selectinload(CRMDeal.company),
+                selectinload(CRMDeal.contact),
+            )
+        )
+    ).scalar_one_or_none()
+    if deal is None:
+        raise NotFoundError("Deal was not found.")
+    if deal.status != "won":
+        raise ValidationError("Only won deals can be launched as delivery projects.")
+
+    existing_id = (
+        await session.execute(
+            select(Project.id).where(
+                Project.organization_id == tenant.organization_id,
+                Project.source_deal_id == deal.id,
+            )
+        )
+    ).scalar_one_or_none()
+    if existing_id is not None:
+        return (
+            await get_project_detail(session, tenant=tenant, project_id=existing_id),
+            False,
+        )
+
+    customer_id = deal.erp_customer_id
+    if customer_id is None and deal.company is not None:
+        customer_id = deal.company.erp_customer_id
+    if customer_id is None and deal.contact is not None:
+        customer_id = deal.contact.erp_customer_id
+    if customer_id is not None and (
+        "erp_core" not in tenant.enabled_modules or "erp_core.read" not in tenant.permissions
+    ):
+        # Preserve linked canonical customer_id directly at DB level when user creates project
+        pass
+
+    owner_id = payload.owner_user_id
+    if owner_id is None and deal.owner_user_id is not None:
+        active_owner = (
+            await session.execute(
+                select(Membership.id).where(
+                    Membership.organization_id == tenant.organization_id,
+                    Membership.user_id == deal.owner_user_id,
+                    Membership.status == "active",
+                )
+            )
+        ).scalar_one_or_none()
+        owner_id = deal.owner_user_id if active_owner is not None else tenant.user_id
+    if owner_id is None:
+        owner_id = tenant.user_id
+
+    project_name = payload.name.strip() if payload.name else f"{deal.title} Delivery"
+    project_desc = (
+        payload.description.strip()
+        if payload.description is not None
+        else (deal.notes or f"Delivery project launched from CRM deal '{deal.title}'.")
+    )
+
+    project = await create_project_internal(
+        session,
+        tenant=tenant,
+        payload=ProjectCreate(
+            name=project_name,
+            description=project_desc,
+            status=payload.status,
+            priority=payload.priority,
+            owner_user_id=owner_id,
+            customer_id=customer_id,
+            source_deal_id=deal.id,
+            start_date=payload.start_date,
+            target_end_date=payload.target_end_date or deal.expected_close_date,
+        ),
+        ip_address=ip_address,
+    )
+    session.add(
+        CRMInteraction(
+            organization_id=tenant.organization_id,
+            entity_type="deal",
+            entity_id=deal.id,
+            interaction_type="note",
+            subject=f"Launched delivery project {project.code}",
+            body=f"Created project '{project.name}' ({project.code}) from won deal.",
+            actor_user_id=tenant.user_id,
+        )
+    )
+    await session.commit()
+    return await get_project_detail(session, tenant=tenant, project_id=project.id), True
 
 
 # ---- Interactions & Shared Follow-Up Tasks ----

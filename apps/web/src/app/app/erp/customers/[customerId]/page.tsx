@@ -518,6 +518,52 @@ function CustomerDetailInner() {
         </div>
       )}
 
+      {isModuleEnabled("projects") && hasPermission("projects.read") && (
+        <PagePanel
+          title={`Delivery Projects (${customer.projects?.length ?? 0})`}
+          subtitle="Active and completed engagements linked to this canonical customer"
+          action={
+            <Link
+              href="/app/projects"
+              className="text-xs font-semibold text-[var(--nbos-accent)] hover:underline"
+            >
+              Projects workspace →
+            </Link>
+          }
+        >
+          {!customer.projects || customer.projects.length === 0 ? (
+            <p className="text-xs text-[var(--nbos-ink-muted)]">
+              No delivery projects linked to this customer yet.
+            </p>
+          ) : (
+            <ul className="grid gap-2.5 sm:grid-cols-2">
+              {customer.projects.map((p) => (
+                <li
+                  key={p.id}
+                  className="flex items-center justify-between gap-3 rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-subtle)] px-3 py-2.5 text-xs"
+                >
+                  <div className="min-w-0">
+                    <Link
+                      href={`/app/projects/${p.id}`}
+                      className="block truncate font-semibold text-[var(--nbos-ink-primary)] hover:text-[var(--nbos-accent)] hover:underline"
+                    >
+                      {p.code} — {p.name}
+                    </Link>
+                    <p className="mt-0.5 text-[11px] text-[var(--nbos-ink-muted)]">
+                      Priority: {p.priority} · Progress: {p.progress_percent}%
+                      {p.target_end_date ? ` · Target ${formatDisplayDate(p.target_end_date)}` : ""}
+                    </p>
+                  </div>
+                  <Badge tone={getStatusBadgeTone(p.status)}>
+                    {p.status.replace(/_/g, " ")}
+                  </Badge>
+                </li>
+              ))}
+            </ul>
+          )}
+        </PagePanel>
+      )}
+
       <Dialog
         open={editOpen}
         onClose={() => setEditOpen(false)}

@@ -30,6 +30,7 @@ from nbos.schemas.erp import (
     ERPPurchaseRead,
     ERPPurchaseUpdate,
     ERPSaleCreate,
+    ERPSaleDetailRead,
     ERPSaleRead,
     ERPSaleUpdate,
     ERPStockAdjustmentCreate,
@@ -56,6 +57,7 @@ from nbos.services.erp_service import (
     get_erp_summary,
     get_product_detail,
     get_sale_detail,
+    get_sale_detail_with_projects,
     get_vendor_detail,
     list_customers,
     list_departments,
@@ -405,13 +407,13 @@ async def create_sale_endpoint(
     )
 
 
-@router.get("/sales/{sale_id}", response_model=ERPSaleRead)
+@router.get("/sales/{sale_id}", response_model=ERPSaleDetailRead)
 async def get_sale_endpoint(
     sale_id: uuid.UUID,
     tenant: TenantContext = Depends(require_permission("erp_core.read")),
     session: AsyncSession = Depends(get_db_session),
-) -> ERPSaleRead:
-    return await get_sale_detail(session, tenant=tenant, sale_id=sale_id)
+) -> ERPSaleDetailRead:
+    return await get_sale_detail_with_projects(session, tenant=tenant, sale_id=sale_id)
 
 
 @router.patch("/sales/{sale_id}", response_model=ERPSaleRead)

@@ -205,6 +205,7 @@ async def get_tenant_context(
         role_slug=membership.role.slug,
         permissions=permissions,
         enabled_modules=enabled_modules,
+        organization_timezone=membership.organization.timezone or "UTC",
     )
 
 

@@ -26,6 +26,16 @@ class Project(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __table_args__ = (
         UniqueConstraint("organization_id", "code", name="uq_projects_org_code"),
         Index("ix_projects_org_status", "organization_id", "status"),
+        Index("ix_projects_org_owner", "organization_id", "owner_user_id"),
+        Index("ix_projects_org_customer", "organization_id", "customer_id"),
+        Index("ix_projects_org_priority", "organization_id", "priority"),
+        Index("ix_projects_erp_sale_id", "erp_sale_id"),
+        Index(
+            "uq_projects_org_source_deal",
+            "organization_id",
+            "source_deal_id",
+            unique=True,
+        ),
     )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
@@ -38,6 +48,7 @@ class Project(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(180), nullable=False)
     description: Mapped[str] = mapped_column(Text, default="", nullable=False)
     status: Mapped[str] = mapped_column(String(24), default="active", nullable=False)
+    priority: Mapped[str] = mapped_column(String(16), default="medium", nullable=False)
     owner_user_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),
@@ -46,6 +57,16 @@ class Project(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     customer_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("erp_customers.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    source_deal_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("crm_deals.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    erp_sale_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("erp_sales_records.id", ondelete="SET NULL"),
         nullable=True,
     )
     start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
@@ -58,6 +79,8 @@ class Project(UUIDPrimaryKeyMixin, TimestampMixin, Base):
 
     owner: Mapped[Any] = relationship("User", foreign_keys=[owner_user_id])
     customer: Mapped[Any] = relationship("ERPCustomer")
+    source_deal: Mapped[Any] = relationship("CRMDeal", foreign_keys=[source_deal_id])
+    erp_sale: Mapped[Any] = relationship("ERPSaleRecord", foreign_keys=[erp_sale_id])
     members: Mapped[list[ProjectMember]] = relationship(
         back_populates="project", cascade="all, delete-orphan"
     )
@@ -115,6 +138,9 @@ class ProjectMember(UUIDPrimaryKeyMixin, Base):
 
 class ProjectMilestone(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     __tablename__ = "project_milestones"
+    __table_args__ = (
+        Index("ix_project_milestones_org_due", "organization_id", "due_date"),
+    )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),
@@ -132,11 +158,17 @@ class ProjectMilestone(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     description: Mapped[str] = mapped_column(Text, default="", nullable=False)
     due_date: Mapped[date | None] = mapped_column(Date, nullable=True)
     status: Mapped[str] = mapped_column(String(24), default="open", nullable=False)
+    owner_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("users.id", ondelete="SET NULL"),
+        nullable=True,
+    )
     completed_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
 
     project: Mapped[Project] = relationship(back_populates="milestones")
+    owner: Mapped[Any] = relationship("User", foreign_keys=[owner_user_id])
 
 
 class ProjectComment(UUIDPrimaryKeyMixin, TimestampMixin, Base):

@@ -16,7 +16,10 @@ export default defineConfig({
       use: {
         ...devices["Desktop Chrome"],
         launchOptions: process.env.PLAYWRIGHT_EXECUTABLE_PATH
-          ? { executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH }
+          ? {
+              executablePath: process.env.PLAYWRIGHT_EXECUTABLE_PATH,
+              args: ["--disable-gpu", "--disable-dev-shm-usage"],
+            }
           : undefined,
       },
     },

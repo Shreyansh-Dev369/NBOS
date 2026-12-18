@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from sqlalchemy import func, or_, select
+from sqlalchemy import ColumnElement, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -19,12 +19,15 @@ from nbos.db.models import (
     FinanceInvoice,
     FinancePayment,
     FinanceTransaction,
+    Project,
+    ProjectMilestone,
     Task,
 )
 from nbos.db.repository import TenantContext
 from nbos.schemas.search import GlobalSearchResponse, SearchResultGroup, SearchResultItem
 from nbos.services._helpers import escape_like
-from nbos.services.project_service import list_projects
+from nbos.services.project_service import accessible_project_clause, list_projects
+from nbos.services.task_service import accessible_task_clause
 
 
 async def global_workspace_search(
@@ -41,18 +44,22 @@ async def global_workspace_search(
     pattern = f"%{escape_like(cleaned)}%"
     groups: list[SearchResultGroup] = []
 
-    # 1. Tasks
+    # 1. Tasks (object-level RBAC enforced for project-linked tasks)
     if "tasks" in tenant.enabled_modules and "tasks.read" in tenant.permissions:
+        task_filters: list[ColumnElement[bool]] = [
+            Task.organization_id == tenant.organization_id,
+            or_(
+                Task.title.ilike(pattern, escape="\\"),
+                Task.description.ilike(pattern, escape="\\"),
+            ),
+        ]
+        task_vis = accessible_task_clause(tenant)
+        if task_vis is not None:
+            task_filters.append(task_vis)
         task_rows = (
             await session.execute(
                 select(Task)
-                .where(
-                    Task.organization_id == tenant.organization_id,
-                    or_(
-                        Task.title.ilike(pattern, escape="\\"),
-                        Task.description.ilike(pattern, escape="\\"),
-                    ),
-                )
+                .where(*task_filters)
                 .order_by(Task.updated_at.desc())
                 .limit(limit_per_group)
             )
@@ -77,7 +84,7 @@ async def global_workspace_search(
                 )
             )
 
-    # 2. Projects (uses list_projects to strictly preserve object-level project RBAC)
+    # 2. Projects & Milestones (object-level project RBAC strictly preserved)
     if "projects" in tenant.enabled_modules and "projects.read" in tenant.permissions:
         project_rows, _ = await list_projects(
             session,
@@ -86,23 +93,64 @@ async def global_workspace_search(
             limit=limit_per_group,
             offset=0,
         )
-        if project_rows:
+        proj_items: list[SearchResultItem] = [
+            SearchResultItem(
+                id=str(p.id),
+                entity_type="project",
+                module_code="projects",
+                title=f"{p.code} — {p.name}",
+                subtitle=p.customer_name or f"{p.progress_percent}% complete",
+                badge=p.status.replace("_", " "),
+                href=f"/app/projects/{p.id}",
+            )
+            for p in project_rows
+        ]
+        ms_filters: list[ColumnElement[bool]] = [
+            ProjectMilestone.organization_id == tenant.organization_id,
+            or_(
+                ProjectMilestone.title.ilike(pattern, escape="\\"),
+                ProjectMilestone.description.ilike(pattern, escape="\\"),
+            ),
+        ]
+        proj_vis = accessible_project_clause(tenant)
+        if proj_vis is not None:
+            accessible_ids_sub = select(Project.id).where(
+                Project.organization_id == tenant.organization_id,
+                proj_vis,
+            )
+            ms_filters.append(ProjectMilestone.project_id.in_(accessible_ids_sub))
+        ms_rows = (
+            await session.execute(
+                select(ProjectMilestone)
+                .where(*ms_filters)
+                .options(selectinload(ProjectMilestone.project))
+                .order_by(ProjectMilestone.due_date.asc().nullslast())
+                .limit(limit_per_group)
+            )
+        ).scalars().all()
+        for ms in ms_rows:
+            proj_label = (
+                f"{ms.project.code} — {ms.project.name}"
+                if ms.project is not None
+                else "Project milestone"
+            )
+            proj_items.append(
+                SearchResultItem(
+                    id=str(ms.id),
+                    entity_type="milestone",
+                    module_code="projects",
+                    title=ms.title,
+                    subtitle=f"Milestone · {proj_label}",
+                    badge=ms.status,
+                    href=f"/app/projects/{ms.project_id}?tab=milestones",
+                )
+            )
+        if proj_items:
             groups.append(
                 SearchResultGroup(
                     group_key="projects",
                     label="Projects",
-                    items=[
-                        SearchResultItem(
-                            id=str(p.id),
-                            entity_type="project",
-                            module_code="projects",
-                            title=f"{p.code} — {p.name}",
-                            subtitle=p.customer_name or f"{p.progress_percent}% complete",
-                            badge=p.status.replace("_", " "),
-                            href=f"/app/projects/{p.id}",
-                        )
-                        for p in project_rows
-                    ],
+                    items=proj_items,
                 )
             )
 

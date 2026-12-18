@@ -100,6 +100,12 @@ class Notification(UUIDPrimaryKeyMixin, Base):
     __tablename__ = "notifications"
     __table_args__ = (
         Index("ix_notifications_org_recipient", "organization_id", "recipient_user_id"),
+        Index(
+            "ix_notifications_dedup",
+            "organization_id",
+            "recipient_user_id",
+            "dedup_key",
+        ),
     )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
@@ -119,6 +125,7 @@ class Notification(UUIDPrimaryKeyMixin, Base):
     body: Mapped[str] = mapped_column(Text, default="", nullable=False)
     action_url: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     required_permission: Mapped[str] = mapped_column(String(80), default="", nullable=False)
+    dedup_key: Mapped[str | None] = mapped_column(String(160), nullable=True)
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), default=utc_now, nullable=False

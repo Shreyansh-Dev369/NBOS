@@ -3,8 +3,9 @@
 from __future__ import annotations
 
 import uuid
+from datetime import date
 
-from fastapi import APIRouter, Depends, Query, Request, status
+from fastapi import APIRouter, Depends, Query, Request, Response, status
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nbos.api.dependencies import get_client_ip, require_module, require_permission
@@ -14,12 +15,14 @@ from nbos.schemas.tasks import (
     TaskBlockingSummary,
     TaskCommentCreate,
     TaskCommentRead,
+    TaskCommentUpdate,
     TaskCreate,
     TaskDependencyCreate,
     TaskDetailRead,
     TaskLabelCreate,
     TaskLabelRead,
     TaskListResponse,
+    TaskNotificationSyncResponse,
     TaskRead,
     TaskUpdate,
 )
@@ -29,11 +32,14 @@ from nbos.services.task_service import (
     create_label,
     create_task,
     delete_task,
+    delete_task_comment,
     get_task_detail,
     list_labels,
     list_tasks,
     remove_task_dependency,
+    sync_task_deadline_notifications,
     update_task,
+    update_task_comment,
 )
 
 router = APIRouter(
@@ -60,15 +66,35 @@ async def create_label_endpoint(
     return await create_label(session, tenant=tenant, payload=payload)
 
 
+@router.post(
+    "/notifications/sync-deadlines",
+    response_model=TaskNotificationSyncResponse,
+)
+async def sync_task_deadlines_endpoint(
+    tenant: TenantContext = Depends(require_permission("tasks.read")),
+    session: AsyncSession = Depends(get_db_session),
+) -> TaskNotificationSyncResponse:
+    count = await sync_task_deadline_notifications(session, tenant=tenant)
+    return TaskNotificationSyncResponse(notifications_created=count)
+
+
 @router.get("", response_model=TaskListResponse)
 async def list_tasks_endpoint(
-    view: str = Query(default="all", pattern=r"^(all|my|assigned|team|overdue|completed)$"),
+    view: str = Query(
+        default="all",
+        pattern=r"^(all|my|assigned|created_by_me|team|upcoming|overdue|completed|attention)$",
+    ),
     status_filter: str | None = Query(default=None, alias="status"),
     priority: str | None = Query(default=None),
     assignee_id: uuid.UUID | None = Query(default=None),
+    creator_id: uuid.UUID | None = Query(default=None),
+    project_id: uuid.UUID | None = Query(default=None),
+    milestone_id: uuid.UUID | None = Query(default=None),
     source_module: str | None = Query(default=None),
     source_entity_id: uuid.UUID | None = Query(default=None),
     label_id: uuid.UUID | None = Query(default=None),
+    due_from: date | None = Query(default=None),
+    due_to: date | None = Query(default=None),
     search: str | None = Query(default=None),
     sort_by: str = Query(
         default="created_at",
@@ -87,9 +113,14 @@ async def list_tasks_endpoint(
         status=status_filter,
         priority=priority,
         assignee_id=assignee_id,
+        creator_id=creator_id,
+        project_id=project_id,
+        milestone_id=milestone_id,
         source_module=source_module,
         source_entity_id=source_entity_id,
         label_id=label_id,
+        due_from=due_from,
+        due_to=due_to,
         search=search,
         sort_by=sort_by,
         sort_dir=sort_dir,
@@ -145,13 +176,14 @@ async def delete_task_endpoint(
     request: Request,
     tenant: TenantContext = Depends(require_permission("tasks.delete")),
     session: AsyncSession = Depends(get_db_session),
-) -> None:
+) -> Response:
     await delete_task(
         session,
         tenant=tenant,
         task_id=task_id,
         ip_address=get_client_ip(request),
     )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post(
@@ -173,6 +205,45 @@ async def add_comment_endpoint(
         payload=payload,
         ip_address=get_client_ip(request),
     )
+
+
+@router.patch(
+    "/{task_id}/comments/{comment_id}",
+    response_model=TaskCommentRead,
+)
+async def update_comment_endpoint(
+    task_id: uuid.UUID,
+    comment_id: uuid.UUID,
+    payload: TaskCommentUpdate,
+    tenant: TenantContext = Depends(require_permission("tasks.write")),
+    session: AsyncSession = Depends(get_db_session),
+) -> TaskCommentRead:
+    return await update_task_comment(
+        session,
+        tenant=tenant,
+        task_id=task_id,
+        comment_id=comment_id,
+        payload=payload,
+    )
+
+
+@router.delete(
+    "/{task_id}/comments/{comment_id}",
+    status_code=status.HTTP_204_NO_CONTENT,
+)
+async def delete_comment_endpoint(
+    task_id: uuid.UUID,
+    comment_id: uuid.UUID,
+    tenant: TenantContext = Depends(require_permission("tasks.write")),
+    session: AsyncSession = Depends(get_db_session),
+) -> Response:
+    await delete_task_comment(
+        session,
+        tenant=tenant,
+        task_id=task_id,
+        comment_id=comment_id,
+    )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)
 
 
 @router.post(
@@ -200,7 +271,8 @@ async def remove_dependency_endpoint(
     dependency_id: uuid.UUID,
     tenant: TenantContext = Depends(require_permission("tasks.write")),
     session: AsyncSession = Depends(get_db_session),
-) -> None:
+) -> Response:
     await remove_task_dependency(
         session, tenant=tenant, task_id=task_id, dependency_id=dependency_id
     )
+    return Response(status_code=status.HTTP_204_NO_CONTENT)

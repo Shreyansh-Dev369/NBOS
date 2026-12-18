@@ -401,14 +401,28 @@ export interface TaskRead {
   description: string;
   status: string;
   priority: string;
+  start_date?: string | null;
   due_at: string | null;
   completed_at: string | null;
+  estimated_hours?: string | null;
   assignee_user_id: string | null;
   assignee_name: string | null;
   created_by_user_id: string | null;
+  creator_name?: string | null;
   source_module: string;
   source_entity_type: string;
   source_entity_id: string | null;
+  project_id?: string | null;
+  project_code?: string | null;
+  project_name?: string | null;
+  milestone_id?: string | null;
+  milestone_title?: string | null;
+  parent_task_id?: string | null;
+  parent_task_title?: string | null;
+  subtask_count?: number;
+  completed_subtask_count?: number;
+  is_blocked_by_dependencies?: boolean;
+  is_due_soon?: boolean;
   recurrence_rule: string | null;
   is_overdue: boolean;
   labels: TaskLabelRead[];
@@ -423,6 +437,8 @@ export interface TaskCommentRead {
   author_name: string;
   body: string;
   created_at: string;
+  updated_at?: string | null;
+  is_edited?: boolean;
 }
 
 export interface TaskActivityRead {
@@ -443,10 +459,19 @@ export interface TaskBlockingSummary {
   status: string;
 }
 
+export interface TaskBlocksSummary {
+  dependency_id: string;
+  task_id: string;
+  title: string;
+  status: string;
+}
+
 export interface TaskDetailRead extends TaskRead {
   comments: TaskCommentRead[];
   activities: TaskActivityRead[];
   blocked_by: TaskBlockingSummary[];
+  blocks?: TaskBlocksSummary[];
+  subtasks?: TaskRead[];
 }
 
 export interface TaskListResponse {
@@ -454,14 +479,7 @@ export interface TaskListResponse {
   total: number;
   limit: number;
   offset: number;
-  summary: {
-    total: number;
-    todo: number;
-    in_progress: number;
-    in_review: number;
-    completed: number;
-    overdue: number;
-  };
+  summary: TaskSummaryCounts;
 }
 
 export interface ERPDepartmentRead {
@@ -555,6 +573,16 @@ export interface ERPCustomerLinkedDealRead {
   currency: string;
 }
 
+export interface ERPLinkedProjectRead {
+  id: string;
+  code: string;
+  name: string;
+  status: string;
+  priority: string;
+  progress_percent: number;
+  target_end_date?: string | null;
+}
+
 export interface ERPCustomerDetailRead extends ERPCustomerRead {
   sales: ERPSaleRead[];
   total_sales_amount: string;
@@ -566,6 +594,7 @@ export interface ERPCustomerDetailRead extends ERPCustomerRead {
   crm_contacts: ERPCustomerLinkedContactRead[];
   crm_deals: ERPCustomerLinkedDealRead[];
   crm_interactions: CRMInteractionRead[];
+  projects?: ERPLinkedProjectRead[];
 }
 
 export interface ERPCustomerRead {
@@ -616,6 +645,7 @@ export interface ERPSaleRead {
   financial_status: string;
   notes: string;
   created_at: string;
+  linked_projects?: ERPLinkedProjectRead[];
 }
 
 export interface ERPPurchaseRead {
@@ -778,9 +808,18 @@ export interface CRMLeadDetailRead extends CRMLeadRead {
   tasks: TaskRead[];
 }
 
+export interface CRMDealLinkedProjectRead {
+  id: string;
+  code: string;
+  name: string;
+  status: string;
+  progress_percent: number;
+}
+
 export interface CRMDealDetailRead extends CRMDealRead {
   interactions: CRMInteractionRead[];
   tasks: TaskRead[];
+  linked_project?: CRMDealLinkedProjectRead | null;
 }
 
 export interface CRMContactDetailRead extends CRMContactRead {
@@ -976,8 +1015,14 @@ export interface ProjectMilestoneRead {
   description: string;
   due_date: string | null;
   status: "open" | "completed" | string;
+  owner_user_id?: string | null;
+  owner_name?: string | null;
+  is_overdue?: boolean;
+  total_tasks?: number;
+  completed_tasks?: number;
   completed_at: string | null;
   created_at: string;
+  updated_at?: string | null;
 }
 
 export interface ProjectCommentRead {
@@ -987,6 +1032,8 @@ export interface ProjectCommentRead {
   author_name: string;
   body: string;
   created_at: string;
+  updated_at?: string | null;
+  is_edited?: boolean;
 }
 
 export interface ProjectActivityRead {
@@ -1000,6 +1047,27 @@ export interface ProjectActivityRead {
   created_at: string;
 }
 
+export interface ProjectLinkedInvoiceRead {
+  id: string;
+  invoice_number: string;
+  issue_date: string;
+  due_date: string;
+  currency: string;
+  status: string;
+  total_amount: string;
+  amount_paid: string;
+  balance_due: string;
+  is_overdue: boolean;
+}
+
+export interface ProjectFinancialContextRead {
+  currency: string;
+  total_invoiced: string;
+  total_paid: string;
+  outstanding_balance: string;
+  invoices: ProjectLinkedInvoiceRead[];
+}
+
 export interface ProjectRead {
   id: string;
   organization_id: string;
@@ -1007,10 +1075,17 @@ export interface ProjectRead {
   name: string;
   description: string;
   status: string;
+  priority?: string;
   owner_user_id: string | null;
   owner_name: string | null;
   customer_id: string | null;
   customer_name: string | null;
+  source_deal_id?: string | null;
+  source_deal_title?: string | null;
+  erp_sale_id?: string | null;
+  erp_sale_reference?: string | null;
+  erp_sale_status?: string | null;
+  erp_sale_financial_status?: string | null;
   start_date: string | null;
   target_end_date: string | null;
   total_tasks: number;
@@ -1018,6 +1093,9 @@ export interface ProjectRead {
   overdue_tasks: number;
   total_milestones: number;
   completed_milestones: number;
+  overdue_milestones?: number;
+  member_count?: number;
+  is_delayed?: boolean;
   progress_percent: number;
   created_at: string;
   updated_at: string;
@@ -1029,6 +1107,40 @@ export interface ProjectDetailRead extends ProjectRead {
   tasks: TaskRead[];
   comments: ProjectCommentRead[];
   activities: ProjectActivityRead[];
+  financial_context?: ProjectFinancialContextRead | null;
+}
+
+export interface ProjectOverviewMilestoneItem {
+  id: string;
+  project_id: string;
+  project_code: string;
+  project_name: string;
+  title: string;
+  due_date: string | null;
+  status: string;
+  is_overdue: boolean;
+  owner_name?: string | null;
+  total_tasks?: number;
+  completed_tasks?: number;
+}
+
+export interface ProjectOverviewSummary {
+  total_projects: number;
+  planned_projects: number;
+  active_projects: number;
+  on_hold_projects: number;
+  completed_projects: number;
+  cancelled_projects: number;
+  archived_projects: number;
+  delayed_projects_count: number;
+  my_projects_count: number;
+  upcoming_deadlines_count: number;
+  overdue_tasks_count: number;
+  overdue_milestones_count: number;
+  average_progress_percent: number;
+  upcoming_milestones: ProjectOverviewMilestoneItem[];
+  attention_projects: ProjectRead[];
+  recent_activities: ProjectActivityRead[];
 }
 
 export interface TaskSummaryCounts {
@@ -1036,19 +1148,31 @@ export interface TaskSummaryCounts {
   todo: number;
   in_progress: number;
   in_review: number;
+  blocked?: number;
   completed: number;
+  cancelled?: number;
   overdue: number;
+  due_today?: number;
+  upcoming?: number;
+}
+
+export interface TaskCompletionTrendPoint {
+  date: string;
+  completed: number;
 }
 
 export interface TaskDashboardSummary {
   counts: TaskSummaryCounts;
   my_open_count: number;
   my_due_today_count?: number;
+  my_upcoming_count?: number;
   my_overdue_count?: number;
+  my_blocked_count?: number;
   my_completed_count?: number;
   recent_tasks: TaskRead[];
   my_tasks?: TaskRead[];
   overdue_tasks?: TaskRead[];
+  completion_trend?: TaskCompletionTrendPoint[];
 }
 
 export interface DashboardMilestoneItem {
@@ -1063,10 +1187,14 @@ export interface DashboardMilestoneItem {
 
 export interface ProjectDashboardSummary {
   total_projects: number;
+  planned_projects?: number;
   active_projects: number;
+  on_hold_projects?: number;
   completed_projects: number;
+  cancelled_projects?: number;
   delayed_projects_count?: number;
   overdue_tasks_count: number;
+  overdue_milestones_count?: number;
   average_progress_percent: number;
   recent_projects: ProjectRead[];
   upcoming_milestones?: DashboardMilestoneItem[];

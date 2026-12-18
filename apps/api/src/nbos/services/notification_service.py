@@ -23,6 +23,7 @@ async def create_notification(
     body: str = "",
     action_url: str = "",
     required_permission: str = "",
+    dedup_key: str | None = None,
 ) -> Notification:
     notification = Notification(
         organization_id=organization_id,
@@ -32,6 +33,7 @@ async def create_notification(
         body=body,
         action_url=action_url,
         required_permission=required_permission,
+        dedup_key=dedup_key,
     )
     session.add(notification)
     await session.flush()
@@ -119,20 +121,32 @@ async def create_notification_if_absent(
     body: str = "",
     action_url: str = "",
     required_permission: str = "",
+    dedup_key: str | None = None,
 ) -> Notification | None:
-    """Create an unread notification unless a matching active unread alert already exists."""
-    existing = (
-        await session.execute(
-            select(Notification.id).where(
-                Notification.organization_id == organization_id,
-                Notification.recipient_user_id == recipient_user_id,
-                Notification.category == category,
-                Notification.title == title,
-                Notification.action_url == action_url,
-                Notification.read_at.is_(None),
+    """Create a notification unless a matching deduplicated or unread alert already exists."""
+    if dedup_key:
+        existing = (
+            await session.execute(
+                select(Notification.id).where(
+                    Notification.organization_id == organization_id,
+                    Notification.recipient_user_id == recipient_user_id,
+                    Notification.dedup_key == dedup_key,
+                )
             )
-        )
-    ).scalar_one_or_none()
+        ).scalar_one_or_none()
+    else:
+        existing = (
+            await session.execute(
+                select(Notification.id).where(
+                    Notification.organization_id == organization_id,
+                    Notification.recipient_user_id == recipient_user_id,
+                    Notification.category == category,
+                    Notification.title == title,
+                    Notification.action_url == action_url,
+                    Notification.read_at.is_(None),
+                )
+            )
+        ).scalar_one_or_none()
     if existing is not None:
         return None
     return await create_notification(
@@ -144,6 +158,7 @@ async def create_notification_if_absent(
         body=body,
         action_url=action_url,
         required_permission=required_permission,
+        dedup_key=dedup_key,
     )
 
 

@@ -126,6 +126,8 @@ export function getStatusBadgeTone(status: string): AppBadgeTone {
       "disqualified",
       "overdue",
       "inactive",
+      "blocked",
+      "urgent",
     ].includes(s)
   ) {
     return "danger";
@@ -139,6 +141,8 @@ export function getStatusBadgeTone(status: string): AppBadgeTone {
       "unbilled",
       "partial",
       "in_review",
+      "on_hold",
+      "high",
     ].includes(s)
   ) {
     return "warning";
@@ -149,9 +153,11 @@ export function getStatusBadgeTone(status: string): AppBadgeTone {
       "contacted",
       "new",
       "open",
+      "planned",
       "in_progress",
       "invoiced",
       "income",
+      "medium",
     ].includes(s)
   ) {
     return "info";

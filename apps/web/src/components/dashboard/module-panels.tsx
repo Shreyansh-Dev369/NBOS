@@ -85,7 +85,7 @@ export function TasksOverviewPanel({
         </div>
       }
     >
-      <div className="mb-4 grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+      <div className="mb-4 grid grid-cols-2 gap-2.5 sm:grid-cols-5">
         <div className="rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-bg-canvas)]/70 p-2.5">
           <p className="text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--nbos-ink-muted)]">
             Assigned to me
@@ -100,6 +100,14 @@ export function TasksOverviewPanel({
           </p>
           <p className="nbos-num mt-0.5 text-base font-bold text-[var(--nbos-accent)]">
             {summary.my_due_today_count ?? 0}
+          </p>
+        </div>
+        <div className="rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-bg-canvas)]/70 p-2.5">
+          <p className="text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--nbos-ink-muted)]">
+            Upcoming (7d)
+          </p>
+          <p className="nbos-num mt-0.5 text-base font-bold text-[var(--nbos-ink-primary)]">
+            {summary.my_upcoming_count ?? summary.counts.upcoming ?? 0}
           </p>
         </div>
         <div className="rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-bg-canvas)]/70 p-2.5">
@@ -119,6 +127,29 @@ export function TasksOverviewPanel({
           </p>
         </div>
       </div>
+
+      {(summary.completion_trend?.length ?? 0) > 0 && (
+        <div className="mb-4 flex items-center justify-between gap-3 rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-bg-canvas)]/50 px-3 py-2 text-[11px]">
+          <span className="font-semibold text-[var(--nbos-ink-secondary)]">
+            7-day completions
+          </span>
+          <div className="flex items-end gap-1.5" aria-label="7-day task completion trend">
+            {summary.completion_trend!.map((pt) => (
+              <div key={pt.date} className="flex flex-col items-center gap-0.5" title={`${pt.date}: ${pt.completed} completed`}>
+                <span className="nbos-mono text-[10px] text-[var(--nbos-ink-muted)]">
+                  {pt.completed}
+                </span>
+                <span className="h-1.5 w-4 rounded-full bg-[var(--nbos-accent)]/25">
+                  <span
+                    className="block h-1.5 rounded-full bg-[var(--nbos-accent)]"
+                    style={{ width: pt.completed > 0 ? "100%" : "0%" }}
+                  />
+                </span>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
 
       <div className="mb-3">
         <SectionTabs
@@ -172,12 +203,12 @@ export function TasksOverviewPanel({
                   tone={
                     t.status === "completed"
                       ? "success"
-                      : t.is_overdue
+                      : t.is_overdue || t.status === "blocked"
                         ? "danger"
                         : "neutral"
                   }
                 >
-                  {t.is_overdue ? "overdue" : t.status.replace("_", " ")}
+                  {t.is_overdue ? "overdue" : t.status.replace(/_/g, " ")}
                 </Badge>
                 {canWrite && t.status !== "completed" && (
                   <Button
@@ -220,7 +251,7 @@ export function ProjectsOverviewPanel({
         </Link>
       }
     >
-      <div className="mb-4 grid grid-cols-3 gap-2.5 text-xs">
+      <div className="mb-3 grid grid-cols-3 gap-2.5 text-xs">
         <div className="rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-bg-canvas)]/70 p-2.5">
           <span className="text-[10px] font-semibold uppercase tracking-[0.05em] text-[var(--nbos-ink-muted)]">
             Active
@@ -251,6 +282,22 @@ export function ProjectsOverviewPanel({
             {summary.average_progress_percent}%
           </p>
         </div>
+      </div>
+
+      <div className="mb-3 flex flex-wrap gap-2 text-[11px] text-[var(--nbos-ink-muted)]">
+        <span>Planned: {summary.planned_projects ?? 0}</span>
+        <span>·</span>
+        <span>On hold: {summary.on_hold_projects ?? 0}</span>
+        <span>·</span>
+        <span>Completed: {summary.completed_projects}</span>
+        {(summary.overdue_milestones_count ?? 0) > 0 && (
+          <>
+            <span>·</span>
+            <span className="font-semibold text-[var(--nbos-danger)]">
+              {summary.overdue_milestones_count} overdue milestones
+            </span>
+          </>
+        )}
       </div>
 
       {summary.recent_projects.length === 0 ? (

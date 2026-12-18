@@ -28,6 +28,7 @@ class TenantContext:
     role_slug: str
     permissions: frozenset[str]
     enabled_modules: frozenset[str]
+    organization_timezone: str = "UTC"
 
 
 class TenantScopedRepository[ModelT: TenantOwnedModel]:

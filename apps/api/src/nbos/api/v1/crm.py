@@ -24,6 +24,7 @@ from nbos.schemas.crm import (
     CRMContactRead,
     CRMContactUpdate,
     CRMDealCreate,
+    CRMDealCreateProjectRequest,
     CRMDealDetailRead,
     CRMDealRead,
     CRMDealUpdate,
@@ -40,6 +41,7 @@ from nbos.schemas.crm import (
     CRMPipelineRead,
     normalize_crm_entity_type,
 )
+from nbos.schemas.projects import ProjectDetailRead
 from nbos.schemas.tasks import TaskRead
 from nbos.services.crm_service import (
     add_interaction,
@@ -49,6 +51,7 @@ from nbos.services.crm_service import (
     create_crm_followup_task,
     create_deal,
     create_lead,
+    create_project_from_deal,
     delete_company,
     delete_contact,
     delete_deal,
@@ -441,6 +444,32 @@ async def delete_deal_endpoint(
         ip_address=get_client_ip(request),
     )
     return Response(status_code=status.HTTP_204_NO_CONTENT)
+
+
+@router.post(
+    "/deals/{deal_id}/create-project",
+    response_model=ProjectDetailRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[Depends(require_module("projects"))],
+)
+async def create_project_from_deal_endpoint(
+    deal_id: uuid.UUID,
+    request: Request,
+    response: Response,
+    payload: CRMDealCreateProjectRequest = Body(default_factory=CRMDealCreateProjectRequest),
+    tenant: TenantContext = Depends(require_permission("projects.write")),
+    session: AsyncSession = Depends(get_db_session),
+) -> ProjectDetailRead:
+    detail, created = await create_project_from_deal(
+        session,
+        tenant=tenant,
+        deal_id=deal_id,
+        payload=payload,
+        ip_address=get_client_ip(request),
+    )
+    if not created:
+        response.status_code = status.HTTP_200_OK
+    return detail
 
 
 @router.post(

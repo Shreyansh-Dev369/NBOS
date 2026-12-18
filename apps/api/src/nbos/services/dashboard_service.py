@@ -31,8 +31,10 @@ from nbos.schemas.dashboard import (
     DashboardSummaryRead,
     FinanceDashboardHighlights,
     ProjectDashboardSummary,
+    TaskCompletionTrendPoint,
     TaskDashboardSummary,
 )
+from nbos.services._helpers import as_utc, org_today, safe_zoneinfo
 from nbos.services.crm_service import (
     get_crm_analytics,
     list_deals,
@@ -45,7 +47,7 @@ from nbos.services.finance_service import (
     list_transactions,
 )
 from nbos.services.project_service import list_projects
-from nbos.services.task_service import list_tasks
+from nbos.services.task_service import accessible_task_clause, list_tasks
 
 
 def _as_utc(dt: datetime | None) -> datetime | None:
@@ -141,8 +143,15 @@ def _humanize_audit_action(action: str, entity_type: str) -> str:
         "finance.payment.record": "Recorded invoice payment",
         "project.create": "Created project",
         "project.update": "Updated project",
+        "project.delete": "Deleted project",
         "project.member.add": "Added project member",
+        "project.member.update": "Updated project member",
+        "project.member.remove": "Removed project member",
         "project.milestone.create": "Created milestone",
+        "project.milestone.update": "Updated milestone",
+        "project.milestone.delete": "Deleted milestone",
+        "task.dependency.add": "Added task dependency",
+        "task.dependency.remove": "Removed task dependency",
         "auth.login": "Signed in",
         "auth.profile.update": "Updated profile",
         "auth.password.change": "Changed password",
@@ -161,7 +170,8 @@ async def get_dashboard_summary(
         raise ValidationError("date_to must be on or after date_from.")
 
     now = datetime.now(UTC)
-    today = now.date()
+    org_tz = safe_zoneinfo(tenant.organization_timezone)
+    today = org_today(tenant.organization_timezone, now_utc=now)
     attention_items: list[DashboardAttentionItem] = []
 
     # 1. Tasks Summary
@@ -187,40 +197,83 @@ async def get_dashboard_summary(
             offset=0,
         )
 
+        task_vis = accessible_task_clause(tenant)
+        caller_filters = [
+            Task.organization_id == tenant.organization_id,
+            Task.assignee_user_id == tenant.user_id,
+        ]
+        if task_vis is not None:
+            caller_filters.append(task_vis)
         caller_tasks = (
             await session.execute(
-                select(Task.status, Task.due_at).where(
-                    Task.organization_id == tenant.organization_id,
-                    Task.assignee_user_id == tenant.user_id,
-                )
+                select(Task.status, Task.due_at).where(*caller_filters)
             )
         ).all()
 
         my_open_count = 0
         my_due_today_count = 0
+        my_upcoming_count = 0
         my_overdue_count = 0
+        my_blocked_count = 0
         my_completed_count = 0
+        upcoming_cutoff = today + timedelta(days=7)
         for t_status, t_due in caller_tasks:
             if t_status == "completed":
                 my_completed_count += 1
             elif t_status != "cancelled":
                 my_open_count += 1
+                if t_status == "blocked":
+                    my_blocked_count += 1
                 due_utc = _as_utc(t_due)
                 if due_utc is not None:
+                    due_local_date = due_utc.astimezone(org_tz).date()
                     if due_utc < now:
                         my_overdue_count += 1
-                    if due_utc.date() == today:
+                    elif due_local_date == today:
                         my_due_today_count += 1
+                    elif today < due_local_date <= upcoming_cutoff:
+                        my_upcoming_count += 1
+
+        trend_start_day = today - timedelta(days=6)
+        trend_filters = [
+            Task.organization_id == tenant.organization_id,
+            Task.status == "completed",
+            Task.completed_at.is_not(None),
+            Task.completed_at >= now - timedelta(days=8),
+        ]
+        if task_vis is not None:
+            trend_filters.append(task_vis)
+        completed_rows = (
+            await session.execute(select(Task.completed_at).where(*trend_filters))
+        ).scalars().all()
+        trend_counts: dict[date, int] = {
+            trend_start_day + timedelta(days=offset): 0 for offset in range(7)
+        }
+        for comp_dt in completed_rows:
+            comp_utc = as_utc(comp_dt)
+            if comp_utc is None:
+                continue
+            local_day = comp_utc.astimezone(org_tz).date()
+            if local_day in trend_counts:
+                trend_counts[local_day] += 1
+
+        completion_trend = [
+            TaskCompletionTrendPoint(date=day_key.isoformat(), completed=cnt)
+            for day_key, cnt in trend_counts.items()
+        ]
 
         tasks_summary = TaskDashboardSummary(
             counts=task_list.summary,
             my_open_count=my_open_count,
             my_due_today_count=my_due_today_count,
+            my_upcoming_count=my_upcoming_count,
             my_overdue_count=my_overdue_count,
+            my_blocked_count=my_blocked_count,
             my_completed_count=my_completed_count,
             recent_tasks=task_list.items,
             my_tasks=my_list.items,
             overdue_tasks=overdue_list.items,
+            completion_trend=completion_trend,
         )
 
         for t in overdue_list.items[:4]:
@@ -404,18 +457,14 @@ async def get_dashboard_summary(
             session, tenant=tenant, limit=200, offset=0
         )
         accessible_project_ids = [p.id for p in projects_list]
+        planned_projects = sum(1 for p in projects_list if p.status == "planned")
         active_projects = sum(1 for p in projects_list if p.status == "active")
+        on_hold_projects = sum(1 for p in projects_list if p.status == "on_hold")
         completed_projects = sum(1 for p in projects_list if p.status == "completed")
-        delayed_projects = [
-            p
-            for p in projects_list
-            if p.status == "active"
-            and (
-                (p.target_end_date is not None and p.target_end_date < today)
-                or p.overdue_tasks > 0
-            )
-        ]
+        cancelled_projects = sum(1 for p in projects_list if p.status == "cancelled")
+        delayed_projects = [p for p in projects_list if p.is_delayed]
         overdue_tasks_count = sum(p.overdue_tasks for p in projects_list)
+        overdue_milestones_count = sum(p.overdue_milestones for p in projects_list)
         avg_progress = (
             round(sum(p.progress_percent for p in projects_list) / len(projects_list))
             if projects_list
@@ -484,10 +533,14 @@ async def get_dashboard_summary(
 
         projects_summary = ProjectDashboardSummary(
             total_projects=total_projects,
+            planned_projects=planned_projects,
             active_projects=active_projects,
+            on_hold_projects=on_hold_projects,
             completed_projects=completed_projects,
+            cancelled_projects=cancelled_projects,
             delayed_projects_count=len(delayed_projects),
             overdue_tasks_count=overdue_tasks_count,
+            overdue_milestones_count=overdue_milestones_count,
             average_progress_percent=avg_progress,
             recent_projects=projects_list[:5],
             upcoming_milestones=upcoming_milestones,
@@ -559,10 +612,18 @@ async def get_dashboard_summary(
         # Aggregate operational activity strictly from permitted modules
         collected: list[DashboardActivityItem] = []
         if "tasks" in tenant.enabled_modules and "tasks.read" in tenant.permissions:
+            task_act_filters = [TaskActivity.organization_id == tenant.organization_id]
+            task_vis_act = accessible_task_clause(tenant)
+            if task_vis_act is not None:
+                visible_task_ids = select(Task.id).where(
+                    Task.organization_id == tenant.organization_id,
+                    task_vis_act,
+                )
+                task_act_filters.append(TaskActivity.task_id.in_(visible_task_ids))
             task_acts = (
                 await session.execute(
                     select(TaskActivity)
-                    .where(TaskActivity.organization_id == tenant.organization_id)
+                    .where(*task_act_filters)
                     .options(selectinload(TaskActivity.actor))
                     .order_by(TaskActivity.created_at.desc())
                     .limit(6)

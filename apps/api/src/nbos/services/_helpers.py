@@ -3,12 +3,34 @@
 from __future__ import annotations
 
 import re
+from datetime import UTC, date, datetime, tzinfo
 from decimal import ROUND_HALF_UP, Decimal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from nbos.core.errors import ValidationError
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _PHONE_RE = re.compile(r"^[+0-9()\-\s.]{5,32}$")
+
+
+def safe_zoneinfo(tz_name: str | None) -> tzinfo:
+    if not tz_name:
+        return UTC
+    try:
+        return ZoneInfo(tz_name)
+    except ZoneInfoNotFoundError:
+        return UTC
+
+
+def org_today(tz_name: str | None, *, now_utc: datetime | None = None) -> date:
+    current = now_utc or datetime.now(UTC)
+    return current.astimezone(safe_zoneinfo(tz_name)).date()
+
+
+def as_utc(dt: datetime | None) -> datetime | None:
+    if dt is None:
+        return None
+    return dt.replace(tzinfo=UTC) if dt.tzinfo is None else dt.astimezone(UTC)
 
 
 def money(value: Decimal) -> Decimal:

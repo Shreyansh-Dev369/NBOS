@@ -297,9 +297,28 @@ class CRMLeadDetailRead(CRMLeadRead):
     tasks: list[TaskRead]
 
 
+class CRMDealCreateProjectRequest(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=180)
+    description: str | None = Field(default=None, max_length=4000)
+    priority: Literal["low", "medium", "high", "urgent"] = "medium"
+    status: Literal["planned", "active"] = "active"
+    owner_user_id: uuid.UUID | None = None
+    start_date: date | None = None
+    target_end_date: date | None = None
+
+
+class CRMDealLinkedProjectRead(BaseModel):
+    id: uuid.UUID
+    code: str
+    name: str
+    status: str
+    progress_percent: int
+
+
 class CRMDealDetailRead(CRMDealRead):
     interactions: list[CRMInteractionRead]
     tasks: list[TaskRead]
+    linked_project: CRMDealLinkedProjectRead | None = None
 
 
 class CRMContactDetailRead(CRMContactRead):

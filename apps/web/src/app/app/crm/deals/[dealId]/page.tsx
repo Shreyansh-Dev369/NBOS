@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { ArrowUpRight, CheckCircle2, Edit3, Trash2, XCircle } from "lucide-react";
+import { ArrowUpRight, CheckCircle2, Edit3, FolderKanban, Trash2, XCircle } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { apiFetch, ApiClientError } from "@/lib/api-client";
 import { useAsyncResource } from "@/lib/use-async-resource";
@@ -15,6 +15,7 @@ import type {
   ERPCustomerRead,
   MemberRead,
   PaginatedResponse,
+  ProjectDetailRead,
 } from "@/lib/types";
 import { AppShell } from "@/components/shell/app-shell";
 import { Badge } from "@/components/ui/badge";
@@ -67,9 +68,14 @@ function DealDetailInner() {
     isModuleEnabled("tasks") && hasPermission("tasks.write");
   const canReadCustomers =
     isModuleEnabled("erp_core") && hasPermission("erp_core.read");
+  const canReadProjects =
+    isModuleEnabled("projects") && hasPermission("projects.read");
+  const canWriteProjects =
+    isModuleEnabled("projects") && hasPermission("projects.write");
   const canReadMembers = hasPermission("members.read");
 
   const [updatingStage, setUpdatingStage] = useState(false);
+  const [launchingProject, setLaunchingProject] = useState(false);
   const [lostModalOpen, setLostModalOpen] = useState(false);
   const [lostReason, setLostReason] = useState("");
   const [editModalOpen, setEditModalOpen] = useState(false);
@@ -178,6 +184,30 @@ function DealDetailInner() {
     if (!lostStage) return;
     setLostModalOpen(false);
     await moveStage(lostStage.id, lostReason.trim());
+  };
+
+  const launchDeliveryProject = async () => {
+    if (!deal) return;
+    setLaunchingProject(true);
+    try {
+      const created = await apiFetch<ProjectDetailRead>(
+        `/api/v1/organizations/${orgId}/crm/deals/${deal.id}/create-project`,
+        {
+          method: "POST",
+          body: JSON.stringify({}),
+        }
+      );
+      toast.success("Delivery project ready", `${created.code} — ${created.name}`);
+      reload();
+      router.push(`/app/projects/${created.id}`);
+    } catch (err) {
+      toast.error(
+        "Project handoff failed",
+        err instanceof ApiClientError ? err.message : "Could not launch project."
+      );
+    } finally {
+      setLaunchingProject(false);
+    }
   };
 
   const openEditModal = () => {
@@ -461,6 +491,35 @@ function DealDetailInner() {
                 Link an ERP customer via Edit Deal or mark as won with a linked
                 company/contact.
               </p>
+            )}
+
+            {canReadProjects && deal.linked_project ? (
+              <Link
+                href={`/app/projects/${deal.linked_project.id}`}
+                className="flex items-center justify-between rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-2)] px-3 py-2 font-semibold text-[var(--nbos-ink-primary)] hover:border-[var(--nbos-accent)]"
+              >
+                <span className="flex items-center gap-2 truncate">
+                  <FolderKanban className="h-3.5 w-3.5 text-[var(--nbos-accent)]" aria-hidden="true" />
+                  <span className="truncate">
+                    {deal.linked_project.code} — {deal.linked_project.name} ({deal.linked_project.progress_percent}%)
+                  </span>
+                </span>
+                <ArrowUpRight className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+              </Link>
+            ) : (
+              deal.status === "won" &&
+              canWriteProjects && (
+                <Button
+                  size="sm"
+                  variant="secondary"
+                  className="w-full"
+                  loading={launchingProject}
+                  onClick={() => void launchDeliveryProject()}
+                >
+                  <FolderKanban className="h-3.5 w-3.5" aria-hidden="true" />
+                  Launch Delivery Project
+                </Button>
+              )
             )}
           </div>
         </PagePanel>

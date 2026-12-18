@@ -33,8 +33,8 @@ export function WorkspacePageHeader({
   actions?: ReactNode;
 }) {
   return (
-    <div className="mb-6 flex flex-col justify-between gap-4 border-b border-[var(--nbos-border-subtle)] pb-5 sm:flex-row sm:items-end">
-      <div className="min-w-0 space-y-1">
+    <div className="mb-6 flex flex-col justify-between gap-4 border-b border-[var(--nbos-border-subtle)] pb-5 lg:flex-row lg:items-end">
+      <div className="min-w-0 flex-1 space-y-1">
         <h1 className="nbos-page-title">{title}</h1>
         {subtitle && (
           <p className="max-w-2xl text-sm text-[var(--nbos-ink-secondary)]">
@@ -43,7 +43,7 @@ export function WorkspacePageHeader({
         )}
       </div>
       {actions ? (
-        <div className="flex flex-wrap items-center gap-2 sm:shrink-0">
+        <div className="flex flex-wrap items-center gap-2">
           {actions}
         </div>
       ) : null}

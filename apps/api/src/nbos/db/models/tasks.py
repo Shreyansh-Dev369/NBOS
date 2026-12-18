@@ -3,14 +3,17 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime
+from datetime import date, datetime
+from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import (
     CheckConstraint,
+    Date,
     DateTime,
     ForeignKey,
     Index,
+    Numeric,
     String,
     Text,
     UniqueConstraint,
@@ -33,6 +36,7 @@ class Task(UUIDPrimaryKeyMixin, TimestampMixin, Base):
             "source_module",
             "source_entity_id",
         ),
+        Index("ix_tasks_org_project", "organization_id", "project_id"),
     )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
@@ -80,10 +84,34 @@ class Task(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         nullable=True,
         index=True,
     )
+    parent_task_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("tasks.id", ondelete="CASCADE"),
+        nullable=True,
+        index=True,
+    )
+    start_date: Mapped[date | None] = mapped_column(Date, nullable=True)
+    estimated_hours: Mapped[Decimal | None] = mapped_column(
+        Numeric(6, 2), nullable=True
+    )
     recurrence_rule: Mapped[str | None] = mapped_column(String(32), nullable=True)
 
     assignee: Mapped[Any] = relationship("User", foreign_keys=[assignee_user_id])
     creator: Mapped[Any] = relationship("User", foreign_keys=[created_by_user_id])
+    project: Mapped[Any] = relationship("Project", foreign_keys=[project_id])
+    milestone: Mapped[Any] = relationship("ProjectMilestone", foreign_keys=[milestone_id])
+    parent_task: Mapped[Task | None] = relationship(
+        "Task",
+        remote_side="Task.id",
+        foreign_keys=[parent_task_id],
+        back_populates="subtasks",
+    )
+    subtasks: Mapped[list[Task]] = relationship(
+        "Task",
+        back_populates="parent_task",
+        cascade="all, delete-orphan",
+        foreign_keys=[parent_task_id],
+    )
     label_links: Mapped[list[TaskLabelLink]] = relationship(
         back_populates="task", cascade="all, delete-orphan"
     )

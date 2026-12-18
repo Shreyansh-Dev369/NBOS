@@ -11,14 +11,23 @@ import jwt
 from argon2 import PasswordHasher
 from argon2.exceptions import InvalidHashError, VerifyMismatchError
 
-from nbos.core.config import Settings
+from nbos.core.config import Settings, get_settings
 from nbos.core.errors import AuthenticationError, ValidationError
 
-_password_hasher = PasswordHasher(
+_prod_hasher = PasswordHasher(
     time_cost=3,
     memory_cost=65536,
     parallelism=4,
 )
+_test_hasher = PasswordHasher(
+    time_cost=2,
+    memory_cost=16384,
+    parallelism=2,
+)
+
+
+def _active_hasher() -> PasswordHasher:
+    return _test_hasher if get_settings().environment == "test" else _prod_hasher
 
 
 def validate_password_strength(password: str) -> None:
@@ -35,13 +44,13 @@ def validate_password_strength(password: str) -> None:
 
 def hash_password(password: str) -> str:
     """Hash a plaintext password using Argon2id."""
-    return _password_hasher.hash(password)
+    return _active_hasher().hash(password)
 
 
 def verify_password(password: str, password_hash: str) -> bool:
     """Verify a plaintext password against a stored Argon2 hash."""
     try:
-        return bool(_password_hasher.verify(password_hash, password))
+        return bool(_active_hasher().verify(password_hash, password))
     except (VerifyMismatchError, InvalidHashError):
         return False
 

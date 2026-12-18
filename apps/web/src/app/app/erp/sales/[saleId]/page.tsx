@@ -312,6 +312,52 @@ function SaleDetailInner() {
         )}
       </PagePanel>
 
+      {isModuleEnabled("projects") && hasPermission("projects.read") && (
+        <PagePanel
+          title={`Linked Delivery Projects (${sale.linked_projects?.length ?? 0})`}
+          subtitle="Project execution remains tracked independently from sales fulfillment status"
+          action={
+            <Link
+              href="/app/projects"
+              className="text-xs font-semibold text-[var(--nbos-accent)] hover:underline"
+            >
+              Open Projects →
+            </Link>
+          }
+        >
+          {!sale.linked_projects || sale.linked_projects.length === 0 ? (
+            <p className="text-xs text-[var(--nbos-ink-muted)]">
+              No projects linked to this sales record yet. Associate this sale inside any project workspace.
+            </p>
+          ) : (
+            <ul className="space-y-2">
+              {sale.linked_projects.map((p) => (
+                <li
+                  key={p.id}
+                  className="flex items-center justify-between gap-3 rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-subtle)] px-3 py-2.5 text-xs"
+                >
+                  <div className="min-w-0">
+                    <Link
+                      href={`/app/projects/${p.id}`}
+                      className="block truncate font-semibold text-[var(--nbos-ink-primary)] hover:text-[var(--nbos-accent)] hover:underline"
+                    >
+                      {p.code} — {p.name}
+                    </Link>
+                    <p className="mt-0.5 text-[11px] text-[var(--nbos-ink-muted)]">
+                      {p.progress_percent}% complete · {p.priority} priority
+                      {p.target_end_date ? ` · Target ${formatDisplayDate(p.target_end_date)}` : ""}
+                    </p>
+                  </div>
+                  <Badge tone={getStatusBadgeTone(p.status)}>
+                    {p.status.replace(/_/g, " ")}
+                  </Badge>
+                </li>
+              ))}
+            </ul>
+          )}
+        </PagePanel>
+      )}
+
       <Dialog
         open={notesOpen}
         onClose={() => setNotesOpen(false)}

@@ -40,6 +40,7 @@ from nbos.schemas.erp import (
     ERPCustomerUpdate,
     ERPDepartmentCreate,
     ERPInventoryMovementRead,
+    ERPLinkedProjectRead,
     ERPOverviewSummary,
     ERPProductCreate,
     ERPProductDetailRead,
@@ -49,6 +50,7 @@ from nbos.schemas.erp import (
     ERPPurchaseRead,
     ERPPurchaseUpdate,
     ERPSaleCreate,
+    ERPSaleDetailRead,
     ERPSaleRead,
     ERPSaleUpdate,
     ERPStockAdjustmentCreate,
@@ -65,6 +67,7 @@ from nbos.services._helpers import (
     qty,
 )
 from nbos.services.audit_service import record_audit_event
+from nbos.services.project_service import list_projects
 
 
 def _gen_code(prefix: str) -> str:
@@ -779,6 +782,28 @@ async def get_customer_detail(
                 for i in inter_rows
             ]
 
+    projects_out: list[ERPLinkedProjectRead] = []
+    if "projects" in tenant.enabled_modules and "projects.read" in tenant.permissions:
+        proj_rows, _ = await list_projects(
+            session,
+            tenant=tenant,
+            customer_id=customer.id,
+            limit=25,
+            offset=0,
+        )
+        projects_out = [
+            ERPLinkedProjectRead(
+                id=p.id,
+                code=p.code,
+                name=p.name,
+                status=p.status,
+                priority=p.priority,
+                progress_percent=p.progress_percent,
+                target_end_date=p.target_end_date,
+            )
+            for p in proj_rows
+        ]
+
     return ERPCustomerDetailRead(
         id=customer.id,
         organization_id=customer.organization_id,
@@ -803,6 +828,7 @@ async def get_customer_detail(
         crm_contacts=contacts_out,
         crm_deals=deals_out,
         crm_interactions=interactions_out,
+        projects=projects_out,
     )
 
 
@@ -1116,6 +1142,37 @@ async def get_sale_detail(
     if sale is None:
         raise NotFoundError("Sales record was not found.")
     return _to_sale_read(sale)
+
+
+async def get_sale_detail_with_projects(
+    session: AsyncSession, *, tenant: TenantContext, sale_id: uuid.UUID
+) -> ERPSaleDetailRead:
+    sale_read = await get_sale_detail(session, tenant=tenant, sale_id=sale_id)
+    linked_projects: list[ERPLinkedProjectRead] = []
+    if "projects" in tenant.enabled_modules and "projects.read" in tenant.permissions:
+        proj_rows, _ = await list_projects(
+            session,
+            tenant=tenant,
+            erp_sale_id=sale_id,
+            limit=25,
+            offset=0,
+        )
+        linked_projects = [
+            ERPLinkedProjectRead(
+                id=p.id,
+                code=p.code,
+                name=p.name,
+                status=p.status,
+                priority=p.priority,
+                progress_percent=p.progress_percent,
+                target_end_date=p.target_end_date,
+            )
+            for p in proj_rows
+        ]
+    return ERPSaleDetailRead(
+        **sale_read.model_dump(),
+        linked_projects=linked_projects,
+    )
 
 
 async def create_sale(
