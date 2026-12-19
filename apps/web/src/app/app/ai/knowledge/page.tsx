@@ -19,7 +19,10 @@ import type {
   AIKnowledgeCollectionRead,
   AIKnowledgeSourceRead,
   RAGRetrievedChunkRead,
+  RAGSearchDiagnosticsRead,
+  RAGSearchDiagnosticsResponse,
 } from "@/lib/types";
+import { KnowledgeExtendedPanel } from "@/components/ai/knowledge-extended";
 
 interface KnowledgeBundle {
   collections: AIKnowledgeCollectionRead[];
@@ -75,6 +78,9 @@ export default function AIKnowledgePage() {
 
   const [searchQuery, setSearchQuery] = useState("");
   const [searchHits, setSearchHits] = useState<RAGRetrievedChunkRead[] | null>(
+    null
+  );
+  const [searchDiag, setSearchDiag] = useState<RAGSearchDiagnosticsRead | null>(
     null
   );
 
@@ -204,21 +210,69 @@ export default function AIKnowledgePage() {
     setBusy(true);
     setMutationError(null);
     try {
-      const hits = await apiFetch<RAGRetrievedChunkRead[]>(
-        `/api/v1/organizations/${orgId}/ai/rag/search`,
-        {
+      let hits: RAGRetrievedChunkRead[] = [];
+      let diag: RAGSearchDiagnosticsRead | null = null;
+      try {
+        const res = await apiFetch<
+          RAGSearchDiagnosticsResponse | RAGRetrievedChunkRead[]
+        >(`/api/v1/organizations/${orgId}/ai/rag/search/diagnostics`, {
           method: "POST",
           body: JSON.stringify({
             query: searchQuery.trim(),
             collection_id: collectionFilter || null,
             top_k: 5,
           }),
+        });
+        if (Array.isArray(res)) {
+          hits = res;
+        } else {
+          hits = res.chunks ?? [];
+          diag = res.diagnostics ?? null;
         }
-      );
+      } catch (diagErr) {
+        if (diagErr instanceof ApiClientError && diagErr.status === 404) {
+          hits = await apiFetch<RAGRetrievedChunkRead[]>(
+            `/api/v1/organizations/${orgId}/ai/rag/search`,
+            {
+              method: "POST",
+              body: JSON.stringify({
+                query: searchQuery.trim(),
+                collection_id: collectionFilter || null,
+                top_k: 5,
+              }),
+            }
+          );
+        } else {
+          throw diagErr;
+        }
+      }
       setSearchHits(hits);
+      setSearchDiag(diag);
     } catch (err) {
       setMutationError(
         err instanceof ApiClientError ? err.message : "Retrieval query failed."
+      );
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleDeleteSelectedCollection = async () => {
+    if (!orgId || !collectionFilter) return;
+    setBusy(true);
+    setMutationError(null);
+    try {
+      await apiFetch(
+        `/api/v1/organizations/${orgId}/ai/collections/${collectionFilter}`,
+        { method: "DELETE" }
+      );
+      setCollectionFilter("");
+      await reload();
+    } catch (err) {
+      setMutationError(
+        err instanceof ApiClientError
+          ? err.message
+          : "Unable to delete collection."
       );
     } finally {
       setBusy(false);
@@ -417,25 +471,45 @@ export default function AIKnowledgePage() {
           </PagePanel>
         )}
 
-        <div className="grid gap-6 lg:grid-cols-12">
-          <div className="space-y-4 lg:col-span-8">
+        {canWrite && orgId && (
+          <KnowledgeExtendedPanel
+            orgId={orgId}
+            collections={data.collections}
+            onIngested={() => void reload()}
+          />
+        )}
+
+        <div className="space-y-6">
+          <div className="space-y-4">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <h2 className="text-sm font-bold uppercase tracking-[0.05em] text-[var(--nbos-ink-secondary)]">
                 Authorized Documents ({data.sources.length})
               </h2>
-              <div className="w-56">
-                <Select
-                  aria-label="Filter by collection"
-                  value={collectionFilter}
-                  onChange={(e) => setCollectionFilter(e.target.value)}
-                >
-                  <option value="">All collections</option>
-                  {data.collections.map((c) => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
-                </Select>
+              <div className="flex flex-wrap items-center gap-2">
+                <div className="w-56">
+                  <Select
+                    aria-label="Filter by collection"
+                    value={collectionFilter}
+                    onChange={(e) => setCollectionFilter(e.target.value)}
+                  >
+                    <option value="">All collections</option>
+                    {data.collections.map((c) => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+                {canWrite && collectionFilter && (
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    disabled={busy}
+                    onClick={() => void handleDeleteSelectedCollection()}
+                  >
+                    Delete collection
+                  </Button>
+                )}
               </div>
             </div>
 
@@ -452,7 +526,7 @@ export default function AIKnowledgePage() {
             )}
           </div>
 
-          <aside className="space-y-4 lg:col-span-4">
+          <aside>
             <PagePanel title="Semantic Retrieval Check">
               <form onSubmit={handleSearch} className="space-y-3">
                 <FormField label="Search Query" htmlFor="rag-q">
@@ -474,6 +548,21 @@ export default function AIKnowledgePage() {
                   Test pgvector retrieval
                 </Button>
               </form>
+
+              {searchDiag && (
+                <div className="mt-3 rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-2)]/60 p-2.5 text-[11px] text-[var(--nbos-ink-secondary)]">
+                  <p className="nbos-mono font-semibold text-[var(--nbos-ink-primary)]">
+                    {searchDiag.mode} · {searchDiag.query_ms}ms ·{" "}
+                    {searchDiag.returned_count}/{searchDiag.candidate_count} hits
+                  </p>
+                  {searchDiag.stale_model_sources_count > 0 && (
+                    <p className="mt-1 text-[var(--nbos-warning)]">
+                      {searchDiag.stale_model_sources_count} source(s) indexed with
+                      a previous embedding model — consider reprocessing.
+                    </p>
+                  )}
+                </div>
+              )}
 
               {searchHits !== null && (
                 <div className="mt-4 space-y-2 border-t border-[var(--nbos-border-subtle)] pt-3">
@@ -497,6 +586,9 @@ export default function AIKnowledgePage() {
                           </Link>
                           <span className="nbos-mono text-[11px]">
                             sim {hit.similarity.toFixed(3)}
+                            {typeof hit.combined_score === "number"
+                              ? ` · comb ${hit.combined_score.toFixed(3)}`
+                              : ""}
                           </span>
                         </div>
                         <p className="mt-1 line-clamp-3 text-[11px] text-[var(--nbos-ink-secondary)]">

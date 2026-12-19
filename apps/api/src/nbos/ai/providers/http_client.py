@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import asyncio
+import json
+from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
 
+from nbos.ai.security import redact_secrets
 from nbos.core.errors import AppError
 
 _RETRYABLE_STATUS_CODES = frozenset({408, 429, 500, 502, 503, 504})
@@ -72,7 +75,7 @@ async def post_json_with_retry(
         if resp.status_code >= 400:
             raise AppError(
                 code=f"{error_code_prefix}_error",
-                message=f"{provider_label} returned HTTP {resp.status_code}.",
+                message=redact_secrets(f"{provider_label} returned HTTP {resp.status_code}."),
                 status_code=502,
             )
 
@@ -90,3 +93,66 @@ async def post_json_with_retry(
         message=f"{provider_label} failed unexpectedly: {type(last_exc).__name__}.",
         status_code=502,
     )
+
+
+async def post_sse_json_stream(
+    *,
+    url: str,
+    headers: dict[str, str],
+    payload: dict[str, Any],
+    provider_label: str,
+    timeout_seconds: float = 25.0,
+) -> AsyncIterator[dict[str, Any]]:
+    """Stream SSE JSON data events from upstream AI providers with safe error mapping."""
+    try:
+        async with (
+            httpx.AsyncClient(timeout=timeout_seconds) as client,
+            client.stream("POST", url, headers=headers, json=payload) as resp,
+        ):
+            if resp.status_code == 429:
+                raise AppError(
+                    code="llm_provider_rate_limited",
+                    message=f"{provider_label} rate limit reached upstream (HTTP 429).",
+                    status_code=429,
+                )
+            if resp.status_code in {401, 403}:
+                raise AppError(
+                    code="llm_provider_auth_failed",
+                    message=(
+                        f"{provider_label} rejected configured credentials "
+                        f"(HTTP {resp.status_code})."
+                    ),
+                    status_code=502,
+                )
+            if resp.status_code >= 400:
+                raise AppError(
+                    code="llm_provider_error",
+                    message=f"{provider_label} stream returned HTTP {resp.status_code}.",
+                    status_code=502,
+                )
+
+            async for line in resp.aiter_lines():
+                stripped = line.strip()
+                if not stripped.startswith("data:"):
+                    continue
+                data_str = stripped[5:].strip()
+                if not data_str or data_str == "[DONE]":
+                    continue
+                try:
+                    parsed = json.loads(data_str)
+                    if isinstance(parsed, dict):
+                        yield parsed
+                except json.JSONDecodeError:
+                    continue
+    except httpx.TimeoutException as exc:
+        raise AppError(
+            code="llm_provider_timeout",
+            message=f"{provider_label} stream timed out after {timeout_seconds:.1f}s.",
+            status_code=504,
+        ) from exc
+    except httpx.RequestError as exc:
+        raise AppError(
+            code="llm_provider_unavailable",
+            message=f"{provider_label} network error while streaming from upstream API.",
+            status_code=502,
+        ) from exc

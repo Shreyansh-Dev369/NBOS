@@ -9,6 +9,7 @@ Security rules:
 from __future__ import annotations
 
 from dataclasses import dataclass
+from datetime import date
 from typing import Any
 
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -18,8 +19,13 @@ from nbos.schemas.ai import AICitationRead, AIToolCallSummary
 from nbos.services.crm_service import get_crm_analytics, list_deals, list_leads
 from nbos.services.dashboard_service import get_dashboard_summary
 from nbos.services.erp_service import get_erp_summary, list_customers, list_products, list_sales
-from nbos.services.finance_service import get_finance_summary, list_invoices, list_transactions
-from nbos.services.project_service import list_projects
+from nbos.services.finance_service import (
+    get_finance_summary,
+    get_receivables_report,
+    list_invoices,
+    list_transactions,
+)
+from nbos.services.project_service import get_project_overview, list_projects
 from nbos.services.task_service import list_tasks
 
 
@@ -73,14 +79,39 @@ def select_relevant_domains(question: str) -> set[str]:
     return domains
 
 
+def _parse_optional_date(raw: str | None) -> date | None:
+    if not raw or not raw.strip():
+        return None
+    try:
+        return date.fromisoformat(raw.strip()[:10])
+    except ValueError:
+        return None
+
+
 async def gather_authorized_business_context(
     session: AsyncSession,
     *,
     tenant: TenantContext,
     question: str,
+    allowed_domains: set[str] | None = None,
+    date_from: str | None = None,
+    date_to: str | None = None,
 ) -> ToolExecutionBundle:
     domains = select_relevant_domains(question)
+    if allowed_domains is not None:
+        filtered = domains & allowed_domains
+        domains = filtered or set(allowed_domains)
+    d_from = _parse_optional_date(date_from)
+    d_to = _parse_optional_date(date_to)
+    date_banner = (
+        f"Active Date Scope: {d_from.isoformat() if d_from else 'open'} to "
+        f"{d_to.isoformat() if d_to else 'open'}"
+        if (d_from or d_to)
+        else ""
+    )
     sections: list[str] = []
+    if date_banner:
+        sections.append(f"[filters]\n{date_banner}")
     citations: list[AICitationRead] = []
     calls: list[AIToolCallSummary] = []
     restricted: list[str] = []
@@ -183,13 +214,17 @@ async def gather_authorized_business_context(
     if "finance" in domains:
         if _has_access("finance", "finance.read"):
             fin = await get_finance_summary(session, tenant=tenant)
+            receivables = await get_receivables_report(session, tenant=tenant)
             invs, total_invs = await list_invoices(session, tenant=tenant, limit=15, offset=0)
             txs, total_txs = await list_transactions(session, tenant=tenant, limit=15, offset=0)
             calls.append(
                 AIToolCallSummary(
                     tool_name="get_finance_intelligence",
                     status="ok",
-                    summary=f"Retrieved {total_invs} invoices and {total_txs} transactions",
+                    summary=(
+                        f"Retrieved {total_invs} invoices, AR aging, "
+                        f"and {total_txs} transactions"
+                    ),
                     record_count=len(invs) + len(txs),
                 )
             )
@@ -220,6 +255,7 @@ async def gather_authorized_business_context(
             sections.append(
                 "[finance]\n"
                 f"ServerSummary: {fin.model_dump_json()}\n"
+                f"ReceivablesAging: {receivables.model_dump_json()}\n"
                 f"Invoices (showing {len(inv_rows)} of {total_invs}): {inv_rows}\n"
                 f"Transactions (showing {len(tx_rows)} of {total_txs}): {tx_rows}"
             )
@@ -304,13 +340,17 @@ async def gather_authorized_business_context(
             overdue_tasks = await list_tasks(
                 session, tenant=tenant, view="overdue", limit=15, offset=0
             )
+            blocked_tasks = await list_tasks(
+                session, tenant=tenant, status="blocked", limit=10, offset=0
+            )
             calls.append(
                 AIToolCallSummary(
                     tool_name="get_tasks_intelligence",
                     status="ok",
                     summary=(
                         f"Retrieved {all_tasks.total} tasks "
-                        f"({overdue_tasks.summary.overdue} overdue)"
+                        f"({overdue_tasks.summary.overdue} overdue, "
+                        f"{len(blocked_tasks.items)} blocked)"
                     ),
                     record_count=len(all_tasks.items),
                 )
@@ -331,6 +371,7 @@ async def gather_authorized_business_context(
             sections.append(
                 "[tasks]\n"
                 f"Counts: {all_tasks.summary.model_dump_json()}\n"
+                f"BlockedCount: {blocked_tasks.total}\n"
                 f"Tasks: {task_rows}"
             )
             for t in (overdue_tasks.items or all_tasks.items)[:4]:
@@ -359,6 +400,9 @@ async def gather_authorized_business_context(
 
     if "projects" in domains:
         if _has_access("projects", "projects.read"):
+            overview = await get_project_overview(
+                session, tenant=tenant, date_from=d_from, date_to=d_to
+            )
             projs, total_projs = await list_projects(
                 session, tenant=tenant, limit=15, offset=0
             )
@@ -366,7 +410,7 @@ async def gather_authorized_business_context(
                 AIToolCallSummary(
                     tool_name="get_projects_intelligence",
                     status="ok",
-                    summary=f"Retrieved {total_projs} accessible projects",
+                    summary=f"Retrieved {total_projs} accessible projects and overview metrics",
                     record_count=len(projs),
                 )
             )
@@ -376,13 +420,18 @@ async def gather_authorized_business_context(
                     "code": p.code,
                     "name": p.name,
                     "status": p.status,
+                    "priority": p.priority,
                     "progress_percent": p.progress_percent,
                     "overdue_tasks": p.overdue_tasks,
                     "target_end_date": str(p.target_end_date or ""),
                 }
                 for p in projs
             ]
-            sections.append(f"[projects]\nProjects ({total_projs}): {proj_rows}")
+            sections.append(
+                f"[projects]\n"
+                f"Overview: {overview.model_dump_json()}\n"
+                f"Projects ({total_projs}): {proj_rows}"
+            )
             for p in projs[:4]:
                 citations.append(
                     AICitationRead(

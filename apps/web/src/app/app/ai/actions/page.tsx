@@ -159,11 +159,28 @@ export default function AIActionsPage() {
                       {prop.status}
                     </Badge>
                     <Badge tone="neutral">{prop.action_type}</Badge>
+                    {prop.risk_level && (
+                      <Badge
+                        tone={
+                          prop.risk_level === "sensitive_write"
+                            ? "danger"
+                            : "warning"
+                        }
+                      >
+                        {prop.risk_level.replace(/_/g, " ")}
+                      </Badge>
+                    )}
                   </div>
                   <p className="nbos-mono mt-1 text-[11px] text-[var(--nbos-ink-muted)]">
-                    Requires: {prop.required_permission} · Expires:{" "}
-                    {new Date(prop.expires_at).toLocaleString()}
+                    Requires: {prop.required_permission}
+                    {prop.target_entity_type ? ` · Target: ${prop.target_entity_type}` : ""}
+                    {" · "}Expires: {new Date(prop.expires_at).toLocaleString()}
                   </p>
+                  {prop.reason && (
+                    <p className="mt-1 text-xs text-[var(--nbos-ink-secondary)]">
+                      Reason: {prop.reason}
+                    </p>
+                  )}
                 </div>
 
                 {prop.status === "pending" && canApprove && (

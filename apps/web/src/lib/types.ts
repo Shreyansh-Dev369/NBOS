@@ -219,6 +219,9 @@ export interface AIKnowledgeSourceRead {
   status: string;
   required_permission: string;
   filename?: string;
+  source_url?: string;
+  sync_entity_type?: string;
+  sync_entity_id?: string | null;
   mime_type?: string;
   file_size_bytes?: number;
   content_sha256?: string;
@@ -233,9 +236,24 @@ export interface AIKnowledgeSourceRead {
   created_at: string;
 }
 
+export interface AIKnowledgeVersionRead {
+  id: string;
+  source_id: string;
+  version: number;
+  content_sha256: string;
+  chunk_count: number;
+  embedding_provider: string;
+  embedding_model: string;
+  embedding_dim: number;
+  status: string;
+  notes: string;
+  created_at: string;
+}
+
 export interface AIKnowledgeSourceDetailRead extends AIKnowledgeSourceRead {
   extracted_text_preview: string;
   chunks: AIKnowledgeChunkRead[];
+  versions?: AIKnowledgeVersionRead[];
 }
 
 export interface RAGRetrievedChunkRead {
@@ -246,7 +264,24 @@ export interface RAGRetrievedChunkRead {
   heading: string;
   page_number: number | null;
   similarity: number;
+  lexical_score?: number;
+  combined_score?: number;
   content: string;
+}
+
+export interface RAGSearchDiagnosticsRead {
+  query_ms: number;
+  mode: string;
+  embedding_configured: boolean;
+  embedding_model: string;
+  candidate_count: number;
+  returned_count: number;
+  stale_model_sources_count: number;
+}
+
+export interface RAGSearchDiagnosticsResponse {
+  chunks: RAGRetrievedChunkRead[];
+  diagnostics: RAGSearchDiagnosticsRead;
 }
 
 export interface AICitationRead {
@@ -274,6 +309,12 @@ export interface AIActionProposalRead {
   approved_by_user_id: string | null;
   action_type: string;
   required_permission: string;
+  risk_level?: string;
+  target_entity_type?: string;
+  target_entity_id?: string;
+  reason?: string;
+  agent_run_id?: string | null;
+  workflow_run_id?: string | null;
   preview_summary: string;
   arguments_json: Record<string, unknown>;
   status: string;
@@ -334,6 +375,9 @@ export interface AIExecutionRead {
   output_tokens: number;
   total_tokens: number;
   estimated_cost_usd: string;
+  cost_known?: boolean;
+  correlation_id?: string;
+  agent_code?: string;
   error_code: string;
   latency_ms: number;
   created_at: string;
@@ -355,6 +399,9 @@ export interface AIUsageSummaryRead {
   total_output_tokens: number;
   total_tokens: number;
   total_estimated_cost_usd: string;
+  embedding_requests?: number;
+  embedding_tokens?: number;
+  cost_known_requests?: number;
   current_24h_requests: number;
   current_month_tokens: number;
   policy: AITenantPolicyRead;
@@ -372,11 +419,177 @@ export interface AIUsageSummaryRead {
     failed_requests: number;
     estimated_cost_usd: string;
   }[];
+  by_user?: {
+    key: string;
+    requests: number;
+    total_tokens: number;
+    failed_requests: number;
+    estimated_cost_usd: string;
+  }[];
   daily_series: {
     date: string;
     requests: number;
     total_tokens: number;
   }[];
+}
+
+export interface AIModelConfigRead {
+  config_id: string | null;
+  provider: string;
+  model_id: string;
+  capability: string;
+  display_name: string;
+  context_window: number | null;
+  supports_streaming: boolean;
+  supports_tools: boolean;
+  embedding_dim: number | null;
+  input_cost_per_1m: string | null;
+  output_cost_per_1m: string | null;
+  cost_known: boolean;
+  is_enabled: boolean;
+  is_default: boolean;
+  configured_in_env: boolean;
+  notes: string;
+}
+
+export interface AIToolSpecRead {
+  tool_id: string;
+  name: string;
+  description: string;
+  risk_level: string;
+  required_modules: string[];
+  required_permission: string;
+  requires_approval: boolean;
+  idempotent: boolean;
+  input_schema: Record<string, unknown>;
+  allowed_for_caller: boolean;
+}
+
+export interface AIAgentSpecRead {
+  agent_code: string;
+  name: string;
+  description: string;
+  mode: string;
+  allowed_tools: string[];
+  required_modules: string[];
+  required_permission: string;
+  max_steps: number;
+  timeout_seconds: number;
+  supports_write_proposals: boolean;
+  caller_authorized: boolean;
+}
+
+export interface AIAgentRunRead {
+  id: string;
+  organization_id: string;
+  actor_user_id: string | null;
+  agent_code: string;
+  goal: string;
+  status: string;
+  summary: string;
+  steps_json: Record<string, unknown>[];
+  citations_json: Record<string, unknown>[];
+  proposed_actions: AIActionProposalRead[];
+  tool_calls_count: number;
+  provider: string;
+  model: string;
+  input_tokens: number;
+  output_tokens: number;
+  total_tokens: number;
+  latency_ms: number;
+  error_message: string;
+  created_at: string;
+  completed_at: string | null;
+}
+
+export interface MCPToolRead {
+  id: string;
+  server_id: string;
+  tool_name: string;
+  description: string;
+  input_schema_json: Record<string, unknown>;
+  required_permission: string;
+  risk_level: string;
+  is_enabled: boolean;
+  last_seen_at: string | null;
+}
+
+export interface MCPServerRead {
+  id: string;
+  organization_id: string;
+  name: string;
+  slug: string;
+  transport: string;
+  endpoint_url: string;
+  stdio_command: string;
+  stdio_args_json: string[];
+  auth_type: string;
+  auth_header_name: string;
+  has_auth_secret: boolean;
+  allow_private_network: boolean;
+  status: string;
+  is_enabled: boolean;
+  server_capabilities_json: Record<string, unknown>;
+  last_connected_at: string | null;
+  last_error: string;
+  tools: MCPToolRead[];
+  created_at: string;
+  updated_at: string;
+}
+
+export interface MCPToolExecuteResponse {
+  server_id: string;
+  tool_name: string;
+  status: string;
+  truncated: boolean;
+  content: string;
+  structured_content: unknown;
+  latency_ms: number;
+}
+
+export interface AIWorkflowRead {
+  id: string;
+  organization_id: string;
+  name: string;
+  description: string;
+  trigger_event: string;
+  conditions_json: { field: string; op: string; value: unknown }[];
+  actions_json: { action_type: string; config: Record<string, unknown> }[];
+  is_enabled: boolean;
+  retry_limit: number;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AIWorkflowRunRead {
+  id: string;
+  organization_id: string;
+  workflow_id: string;
+  workflow_name: string;
+  event_type: string;
+  event_id: string;
+  trigger_payload_json: Record<string, unknown>;
+  status: string;
+  attempt_count: number;
+  action_results_json: Record<string, unknown>[];
+  error_message: string;
+  started_at: string;
+  completed_at: string | null;
+}
+
+export interface AIWorkflowSuggestResponse {
+  used_llm: boolean;
+  provider_status: string;
+  explanation: string;
+  draft: {
+    name: string;
+    description: string;
+    trigger_event: string;
+    conditions: { field: string; op: string; value: unknown }[];
+    actions: { action_type: string; config: Record<string, unknown> }[];
+    is_enabled: boolean;
+    retry_limit: number;
+  };
 }
 
 export interface PaginatedResponse<T> {

@@ -5,8 +5,10 @@ import {
   Bot,
   Briefcase,
   CheckSquare,
+  Cpu,
   FileSpreadsheet,
   FolderKanban,
+  GitBranch,
   Inbox,
   Layers,
   LayoutDashboard,
@@ -146,6 +148,28 @@ export const NAVIGATION_REGISTRY: readonly NavRegistryItem[] = [
     keywords: "rag documents pdf collections upload",
   },
   {
+    id: "ai-agents",
+    label: "AI Agents",
+    href: "/app/ai/agents",
+    icon: Cpu,
+    group: "additional",
+    moduleCode: "ai_assistant",
+    permission: "ai.use",
+    status: "active",
+    keywords: "agents specialist tools approvals bi crm finance project ops",
+  },
+  {
+    id: "ai-workflows",
+    label: "Automations",
+    href: "/app/ai/workflows",
+    icon: GitBranch,
+    group: "additional",
+    moduleCode: "ai_assistant",
+    permission: "ai.workflows.read",
+    status: "active",
+    keywords: "workflows triggers automation rules events",
+  },
+  {
     id: "reports",
     label: "Reports",
     href: "/app/reports",
@@ -271,6 +295,26 @@ export interface ExtraCommandRoute {
 }
 
 export const EXTRA_COMMAND_ROUTES: readonly ExtraCommandRoute[] = [
+  {
+    id: "ai-agents-cmd",
+    label: "AI Specialist Agents",
+    href: "/app/ai/agents",
+    group: "AI",
+    icon: Cpu,
+    keywords: "ai agents tools specialist crm finance projects",
+    isAllowed: ({ isModuleEnabled, hasPermission }) =>
+      isModuleEnabled("ai_assistant") && hasPermission("ai.use"),
+  },
+  {
+    id: "ai-workflows-cmd",
+    label: "AI Workflow Automations",
+    href: "/app/ai/workflows",
+    group: "AI",
+    icon: GitBranch,
+    keywords: "ai workflow automation rules events triggers",
+    isAllowed: ({ isModuleEnabled, hasPermission }) =>
+      isModuleEnabled("ai_assistant") && hasPermission("ai.workflows.read"),
+  },
   {
     id: "ai-actions",
     label: "AI Action Approvals",
@@ -449,6 +493,16 @@ export function resolveBreadcrumbs(
   if (clean === "/app/ai/usage") {
     trail.push({ label: "AI Assistant", href: "/app/ai" });
     trail.push({ label: "Usage & Quotas" });
+    return trail;
+  }
+  if (clean === "/app/ai/agents") {
+    trail.push({ label: "AI Assistant", href: "/app/ai" });
+    trail.push({ label: "Agents & Tools" });
+    return trail;
+  }
+  if (clean === "/app/ai/workflows") {
+    trail.push({ label: "AI Assistant", href: "/app/ai" });
+    trail.push({ label: "Workflow Automations" });
     return trail;
   }
   if (clean === "/app/ai") {

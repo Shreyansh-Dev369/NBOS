@@ -14,6 +14,7 @@ from pydantic import ValidationError as PydanticValidationError
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from nbos.ai.tool_registry import TOOLS_BY_ID
 from nbos.core.errors import (
     AuthorizationError,
     ConflictError,
@@ -26,14 +27,15 @@ from nbos.db.repository import TenantContext
 from nbos.schemas.ai import AIActionProposalCreate, AIActionProposalRead
 from nbos.schemas.crm import CRMFollowUpTaskCreate, CRMInteractionCreate
 from nbos.schemas.finance import FinanceInvoiceCreate, FinanceInvoiceItemCreate
-from nbos.schemas.projects import ProjectTaskCreate
-from nbos.schemas.tasks import TaskCreate, TaskPriority
+from nbos.schemas.projects import ProjectCreate, ProjectPriority, ProjectTaskCreate
+from nbos.schemas.tasks import TaskCreate, TaskPriority, TaskStatus, TaskUpdate
 from nbos.services.ai_usage_service import record_ai_execution
 from nbos.services.audit_service import record_audit_event
 from nbos.services.crm_service import add_interaction, create_crm_followup_task
 from nbos.services.finance_service import create_invoice
-from nbos.services.project_service import create_project_task
-from nbos.services.task_service import create_task
+from nbos.services.notification_service import create_notification
+from nbos.services.project_service import create_project, create_project_task
+from nbos.services.task_service import create_task, update_task
 
 _PROPOSAL_TTL_HOURS = 24
 
@@ -82,12 +84,41 @@ class AIDraftInvoiceArgs(BaseModel):
     items: list[FinanceInvoiceItemCreate] = Field(min_length=1, max_length=25)
 
 
+class AIUpdateTaskArgs(BaseModel):
+    task_id: uuid.UUID
+    status: TaskStatus | None = None
+    priority: TaskPriority | None = None
+    assignee_user_id: uuid.UUID | None = None
+    due_at: datetime | None = None
+
+
+class AICreateProjectArgs(BaseModel):
+    name: str = Field(min_length=2, max_length=180)
+    description: str = Field(default="", max_length=4000)
+    priority: ProjectPriority = "medium"
+    customer_id: uuid.UUID | None = None
+    start_date: date | None = None
+    target_end_date: date | None = None
+
+
+class AIDraftCommArgs(BaseModel):
+    entity_type: Literal["lead", "contact", "company", "deal"] | None = None
+    entity_id: uuid.UUID | None = None
+    recipient_name: str = Field(min_length=1, max_length=160)
+    channel: Literal["email", "note"] = "email"
+    subject: str = Field(min_length=2, max_length=200)
+    body: str = Field(min_length=5, max_length=4000)
+
+
 _ACTION_RULES: dict[str, tuple[tuple[str, ...], str, type[BaseModel]]] = {
     "create_task": (("tasks",), "tasks.write", AITaskActionArgs),
+    "update_task": (("tasks",), "tasks.write", AIUpdateTaskArgs),
+    "create_project": (("projects",), "projects.write", AICreateProjectArgs),
     "create_crm_followup_task": (("crm", "tasks"), "crm.write", AICrmFollowUpArgs),
     "add_crm_interaction": (("crm",), "crm.write", AICrmInteractionArgs),
     "create_project_task": (("projects", "tasks"), "projects.write", AIProjectTaskArgs),
     "create_draft_invoice": (("finance", "erp_core"), "finance.write", AIDraftInvoiceArgs),
+    "draft_customer_communication": (("crm",), "crm.write", AIDraftCommArgs),
 }
 
 
@@ -123,6 +154,12 @@ def _to_proposal_read(row: AIActionProposal) -> AIActionProposalRead:
         approved_by_user_id=row.approved_by_user_id,
         action_type=row.action_type,
         required_permission=row.required_permission,
+        risk_level=row.risk_level,
+        target_entity_type=row.target_entity_type,
+        target_entity_id=row.target_entity_id,
+        reason=row.reason,
+        agent_run_id=row.agent_run_id,
+        workflow_run_id=row.workflow_run_id,
         preview_summary=row.preview_summary,
         arguments_json=row.arguments_json,
         status=row.status,
@@ -195,6 +232,27 @@ async def create_action_proposal(
         arguments=normalized_args,
     )
     summary = (payload.preview_summary or default_summary).strip()[:295]
+    tool_meta = TOOLS_BY_ID.get(payload.action_type)
+    risk_level = tool_meta.risk_level if tool_meta else "sensitive_write"
+    target_type = str(
+        normalized_args.get("entity_type")
+        or (
+            "task"
+            if payload.action_type == "update_task"
+            else "project"
+            if payload.action_type in {"create_project_task", "create_project"}
+            else "customer"
+            if payload.action_type == "create_draft_invoice"
+            else ""
+        )
+    )[:48]
+    target_id = str(
+        normalized_args.get("entity_id")
+        or normalized_args.get("task_id")
+        or normalized_args.get("project_id")
+        or normalized_args.get("customer_id")
+        or ""
+    )[:80]
 
     proposal = AIActionProposal(
         organization_id=tenant.organization_id,
@@ -202,6 +260,12 @@ async def create_action_proposal(
         proposed_by_user_id=tenant.user_id,
         action_type=payload.action_type,
         required_permission=req_perm,
+        risk_level=risk_level,
+        target_entity_type=target_type,
+        target_entity_id=target_id,
+        reason=payload.reason.strip()[:1000],
+        agent_run_id=payload.agent_run_id,
+        workflow_run_id=payload.workflow_run_id,
         preview_summary=summary,
         arguments_json=normalized_args,
         payload_sha256=digest,
@@ -326,6 +390,43 @@ async def approve_and_execute_action(
                 ip_address=ip_address,
             )
             exec_result = {"task_id": str(task.id), "title": task.title}
+        elif isinstance(parsed_args, AIUpdateTaskArgs):
+            updated = await update_task(
+                session,
+                tenant=tenant,
+                task_id=parsed_args.task_id,
+                payload=TaskUpdate(
+                    status=parsed_args.status,
+                    priority=parsed_args.priority,
+                    assignee_user_id=parsed_args.assignee_user_id,
+                    due_at=parsed_args.due_at,
+                ),
+                ip_address=ip_address,
+            )
+            exec_result = {
+                "task_id": str(updated.id),
+                "title": updated.title,
+                "status": updated.status,
+            }
+        elif isinstance(parsed_args, AICreateProjectArgs):
+            proj = await create_project(
+                session,
+                tenant=tenant,
+                payload=ProjectCreate(
+                    name=parsed_args.name,
+                    description=parsed_args.description,
+                    priority=parsed_args.priority,
+                    customer_id=parsed_args.customer_id,
+                    start_date=parsed_args.start_date,
+                    target_end_date=parsed_args.target_end_date,
+                ),
+                ip_address=ip_address,
+            )
+            exec_result = {
+                "project_id": str(proj.id),
+                "code": proj.code,
+                "name": proj.name,
+            }
         elif isinstance(parsed_args, AICrmFollowUpArgs):
             task = await create_crm_followup_task(
                 session,
@@ -390,6 +491,44 @@ async def approve_and_execute_action(
                 "invoice_id": str(inv.id),
                 "invoice_number": inv.invoice_number,
                 "status": inv.status,
+            }
+        elif isinstance(parsed_args, AIDraftCommArgs):
+            inter_id: str | None = None
+            if parsed_args.entity_type and parsed_args.entity_id:
+                inter = await add_interaction(
+                    session,
+                    tenant=tenant,
+                    entity_type=parsed_args.entity_type,
+                    entity_id=parsed_args.entity_id,
+                    payload=CRMInteractionCreate(
+                        interaction_type=parsed_args.channel,
+                        subject=f"[DRAFT - NOT SENT] {parsed_args.subject}"[:200],
+                        body=parsed_args.body,
+                    ),
+                    ip_address=ip_address,
+                )
+                inter_id = str(inter.id)
+            await create_notification(
+                session,
+                organization_id=tenant.organization_id,
+                recipient_user_id=tenant.user_id,
+                category="ai_draft",
+                title=f"Draft ready (not sent): {parsed_args.subject[:120]}",
+                body=(
+                    f"Prepared draft for {parsed_args.recipient_name}. "
+                    "External delivery requires manual review and send."
+                ),
+                action_url="/app/ai/actions",
+                required_permission="crm.read",
+            )
+            exec_result = {
+                "status": "draft_prepared_not_sent",
+                "external_send": False,
+                "recipient_name": parsed_args.recipient_name,
+                "channel": parsed_args.channel,
+                "subject": parsed_args.subject,
+                "body": parsed_args.body,
+                "crm_interaction_id": inter_id,
             }
 
         proposal.status = "approved_executed"

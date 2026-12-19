@@ -9,7 +9,13 @@ from fastapi.responses import StreamingResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nbos.ai.providers.base import EmbeddingProvider, LLMProvider
-from nbos.ai.registry import get_embedding_provider, get_llm_provider
+from nbos.ai.registry import (
+    get_embedding_provider,
+    get_llm_provider,
+    list_tenant_model_registry,
+    upsert_tenant_model_config,
+)
+from nbos.ai.tool_registry import describe_tools_for_tenant
 from nbos.api.dependencies import get_client_ip, require_module, require_permission
 from nbos.core.config import Settings, get_settings
 from nbos.db.repository import TenantContext
@@ -18,21 +24,39 @@ from nbos.schemas.ai import (
     AIActionDecisionRequest,
     AIActionProposalCreate,
     AIActionProposalRead,
+    AIAgentRunRead,
+    AIAgentRunRequest,
+    AIAgentSpecRead,
     AIAssistantChatRequest,
     AIAssistantChatResponse,
     AIConversationDetailRead,
     AIConversationRead,
     AIExecutionRead,
+    AIKnowledgeBusinessSyncCreate,
     AIKnowledgeCollectionCreate,
     AIKnowledgeCollectionRead,
+    AIKnowledgeCollectionUpdate,
     AIKnowledgeSourceCreate,
     AIKnowledgeSourceDetailRead,
     AIKnowledgeSourceRead,
+    AIKnowledgeSourceUpdate,
+    AIKnowledgeURLIngestCreate,
+    AIModelConfigRead,
+    AIModelConfigUpsert,
     AIProviderStatusRead,
     AITenantPolicyRead,
     AITenantPolicyUpdate,
+    AIToolSpecRead,
     AIUsageSummaryRead,
+    AIWorkflowCreate,
+    AIWorkflowRead,
+    AIWorkflowRunRead,
+    AIWorkflowSuggestRequest,
+    AIWorkflowSuggestResponse,
+    AIWorkflowTestRequest,
+    AIWorkflowUpdate,
     RAGRetrievedChunkRead,
+    RAGSearchDiagnosticsResponse,
     RAGSearchRequest,
 )
 from nbos.services.ai_action_service import (
@@ -41,11 +65,17 @@ from nbos.services.ai_action_service import (
     list_action_proposals,
     reject_action_proposal,
 )
+from nbos.services.ai_agent_service import (
+    get_agent_run_detail,
+    list_agent_runs,
+    list_agent_specs,
+    run_specialist_agent,
+)
 from nbos.services.ai_assistant_service import (
     delete_conversation,
     get_conversation_detail,
-    iter_chat_sse_events,
     list_conversations,
+    prepare_and_stream_chat,
     send_chat_message,
 )
 from nbos.services.ai_service import (
@@ -60,12 +90,28 @@ from nbos.services.ai_usage_service import (
 )
 from nbos.services.rag_service import (
     create_collection,
+    delete_collection,
     delete_knowledge_source,
     get_knowledge_source_detail,
+    ingest_url_source,
     list_collections,
     reprocess_knowledge_source,
     retrieve_authorized_chunks,
+    search_rag_with_diagnostics,
+    sync_business_record_to_knowledge,
+    update_collection,
+    update_knowledge_source,
     upload_and_ingest_document,
+)
+from nbos.services.workflow_service import (
+    create_workflow,
+    delete_workflow,
+    list_workflow_runs,
+    list_workflows,
+    retry_workflow_run,
+    suggest_workflow_from_goal,
+    test_run_workflow,
+    update_workflow,
 )
 
 router = APIRouter(
@@ -250,6 +296,128 @@ async def search_rag_endpoint(
     return chunks
 
 
+@router.post("/rag/search/diagnostics", response_model=RAGSearchDiagnosticsResponse)
+async def search_rag_diagnostics_endpoint(
+    payload: RAGSearchRequest,
+    tenant: TenantContext = Depends(require_permission("ai.use")),
+    session: AsyncSession = Depends(get_db_session),
+    embedding_provider: EmbeddingProvider = Depends(get_embedding_provider),
+    settings: Settings = Depends(get_settings),
+) -> RAGSearchDiagnosticsResponse:
+    res = await search_rag_with_diagnostics(
+        session,
+        tenant=tenant,
+        query_text=payload.query,
+        embedding_provider=embedding_provider,
+        settings=settings,
+        collection_id=payload.collection_id,
+        top_k=payload.top_k,
+        min_similarity=payload.min_similarity,
+    )
+    await session.commit()
+    return res
+
+
+@router.patch("/collections/{collection_id}", response_model=AIKnowledgeCollectionRead)
+async def update_collection_endpoint(
+    collection_id: uuid.UUID,
+    payload: AIKnowledgeCollectionUpdate,
+    request: Request,
+    tenant: TenantContext = Depends(require_permission("ai.knowledge.write")),
+    session: AsyncSession = Depends(get_db_session),
+) -> AIKnowledgeCollectionRead:
+    coll = await update_collection(
+        session,
+        tenant=tenant,
+        collection_id=collection_id,
+        payload=payload,
+        ip_address=get_client_ip(request),
+    )
+    return AIKnowledgeCollectionRead.model_validate(coll, from_attributes=True)
+
+
+@router.delete("/collections/{collection_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_collection_endpoint(
+    collection_id: uuid.UUID,
+    request: Request,
+    tenant: TenantContext = Depends(require_permission("ai.knowledge.write")),
+    session: AsyncSession = Depends(get_db_session),
+) -> None:
+    await delete_collection(
+        session,
+        tenant=tenant,
+        collection_id=collection_id,
+        ip_address=get_client_ip(request),
+    )
+
+
+@router.patch("/knowledge/{source_id}", response_model=AIKnowledgeSourceRead)
+async def update_knowledge_source_endpoint(
+    source_id: uuid.UUID,
+    payload: AIKnowledgeSourceUpdate,
+    request: Request,
+    tenant: TenantContext = Depends(require_permission("ai.knowledge.write")),
+    session: AsyncSession = Depends(get_db_session),
+    embedding_provider: EmbeddingProvider = Depends(get_embedding_provider),
+    settings: Settings = Depends(get_settings),
+) -> AIKnowledgeSourceRead:
+    return await update_knowledge_source(
+        session,
+        tenant=tenant,
+        source_id=source_id,
+        payload=payload,
+        embedding_provider=embedding_provider,
+        settings=settings,
+        ip_address=get_client_ip(request),
+    )
+
+
+@router.post(
+    "/knowledge/url",
+    response_model=AIKnowledgeSourceRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def ingest_url_knowledge_endpoint(
+    payload: AIKnowledgeURLIngestCreate,
+    request: Request,
+    tenant: TenantContext = Depends(require_permission("ai.knowledge.write")),
+    session: AsyncSession = Depends(get_db_session),
+    embedding_provider: EmbeddingProvider = Depends(get_embedding_provider),
+    settings: Settings = Depends(get_settings),
+) -> AIKnowledgeSourceRead:
+    return await ingest_url_source(
+        session,
+        tenant=tenant,
+        payload=payload,
+        embedding_provider=embedding_provider,
+        settings=settings,
+        ip_address=get_client_ip(request),
+    )
+
+
+@router.post(
+    "/knowledge/sync-record",
+    response_model=AIKnowledgeSourceRead,
+    status_code=status.HTTP_201_CREATED,
+)
+async def sync_business_record_knowledge_endpoint(
+    payload: AIKnowledgeBusinessSyncCreate,
+    request: Request,
+    tenant: TenantContext = Depends(require_permission("ai.knowledge.write")),
+    session: AsyncSession = Depends(get_db_session),
+    embedding_provider: EmbeddingProvider = Depends(get_embedding_provider),
+    settings: Settings = Depends(get_settings),
+) -> AIKnowledgeSourceRead:
+    return await sync_business_record_to_knowledge(
+        session,
+        tenant=tenant,
+        payload=payload,
+        embedding_provider=embedding_provider,
+        settings=settings,
+        ip_address=get_client_ip(request),
+    )
+
+
 # ---- Assistant Conversations & Chat ----
 
 
@@ -312,7 +480,7 @@ async def assistant_chat_stream_endpoint(
     embedding_provider: EmbeddingProvider = Depends(get_embedding_provider),
     settings: Settings = Depends(get_settings),
 ) -> StreamingResponse:
-    result = await send_chat_message(
+    event_iter = await prepare_and_stream_chat(
         session,
         tenant=tenant,
         payload=payload,
@@ -322,7 +490,7 @@ async def assistant_chat_stream_endpoint(
         ip_address=get_client_ip(request),
     )
     return StreamingResponse(
-        iter_chat_sse_events(result),
+        event_iter,
         media_type="text/event-stream",
     )
 
@@ -417,4 +585,222 @@ async def update_ai_policy_endpoint(
 ) -> AITenantPolicyRead:
     return await update_tenant_ai_policy(
         session, tenant=tenant, payload=payload, ip_address=get_client_ip(request)
+    )
+
+
+# ---- Model Registry, Internal Tool Registry & Controlled Specialist Agents ----
+
+
+@router.get("/models", response_model=list[AIModelConfigRead])
+async def list_models_endpoint(
+    tenant: TenantContext = Depends(require_permission("ai.use")),
+    session: AsyncSession = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
+) -> list[AIModelConfigRead]:
+    rows = await list_tenant_model_registry(
+        session, organization_id=tenant.organization_id, settings=settings
+    )
+    return [AIModelConfigRead(**row.__dict__) for row in rows]
+
+
+@router.put("/models", response_model=AIModelConfigRead)
+async def upsert_model_endpoint(
+    payload: AIModelConfigUpsert,
+    request: Request,
+    tenant: TenantContext = Depends(require_permission("ai.use")),
+    session: AsyncSession = Depends(get_db_session),
+    settings: Settings = Depends(get_settings),
+) -> AIModelConfigRead:
+    row = await upsert_tenant_model_config(
+        session,
+        tenant=tenant,
+        provider=payload.provider,
+        model_id=payload.model_id,
+        capability=payload.capability,
+        display_name=payload.display_name,
+        context_window=payload.context_window,
+        supports_streaming=payload.supports_streaming,
+        supports_tools=payload.supports_tools,
+        embedding_dim=payload.embedding_dim,
+        input_cost_per_1m=payload.input_cost_per_1m,
+        output_cost_per_1m=payload.output_cost_per_1m,
+        is_enabled=payload.is_enabled,
+        is_default=payload.is_default,
+        notes=payload.notes,
+        settings=settings,
+        ip_address=get_client_ip(request),
+    )
+    return AIModelConfigRead(**row.__dict__)
+
+
+@router.get("/tools", response_model=list[AIToolSpecRead])
+async def list_tools_endpoint(
+    tenant: TenantContext = Depends(require_permission("ai.use")),
+) -> list[AIToolSpecRead]:
+    return [AIToolSpecRead(**t) for t in describe_tools_for_tenant(tenant)]
+
+
+@router.get("/agents", response_model=list[AIAgentSpecRead])
+async def list_agents_endpoint(
+    tenant: TenantContext = Depends(require_permission("ai.use")),
+) -> list[AIAgentSpecRead]:
+    return [AIAgentSpecRead(**a) for a in list_agent_specs(tenant)]
+
+
+@router.post("/agents/{agent_code}/run", response_model=AIAgentRunRead)
+async def run_agent_endpoint(
+    agent_code: str,
+    payload: AIAgentRunRequest,
+    request: Request,
+    tenant: TenantContext = Depends(require_permission("ai.use")),
+    session: AsyncSession = Depends(get_db_session),
+    llm_provider: LLMProvider = Depends(get_llm_provider),
+    embedding_provider: EmbeddingProvider = Depends(get_embedding_provider),
+    settings: Settings = Depends(get_settings),
+) -> AIAgentRunRead:
+    return await run_specialist_agent(
+        session,
+        tenant=tenant,
+        agent_code=agent_code,
+        payload=payload,
+        llm_provider=llm_provider,
+        embedding_provider=embedding_provider,
+        settings=settings,
+        ip_address=get_client_ip(request),
+    )
+
+
+@router.get("/agent-runs", response_model=list[AIAgentRunRead])
+async def list_agent_runs_endpoint(
+    agent_code: str | None = Query(default=None),
+    tenant: TenantContext = Depends(require_permission("ai.use")),
+    session: AsyncSession = Depends(get_db_session),
+) -> list[AIAgentRunRead]:
+    return await list_agent_runs(session, tenant=tenant, agent_code=agent_code)
+
+
+@router.get("/agent-runs/{run_id}", response_model=AIAgentRunRead)
+async def get_agent_run_detail_endpoint(
+    run_id: uuid.UUID,
+    tenant: TenantContext = Depends(require_permission("ai.use")),
+    session: AsyncSession = Depends(get_db_session),
+) -> AIAgentRunRead:
+    return await get_agent_run_detail(session, tenant=tenant, run_id=run_id)
+
+
+# ---- Event-Driven Workflow Automation Engine ----
+
+
+@router.get("/workflows", response_model=list[AIWorkflowRead])
+async def list_workflows_endpoint(
+    tenant: TenantContext = Depends(require_permission("ai.workflows.read")),
+    session: AsyncSession = Depends(get_db_session),
+) -> list[AIWorkflowRead]:
+    return await list_workflows(session, tenant=tenant)
+
+
+@router.post("/workflows", response_model=AIWorkflowRead, status_code=status.HTTP_201_CREATED)
+async def create_workflow_endpoint(
+    payload: AIWorkflowCreate,
+    request: Request,
+    tenant: TenantContext = Depends(require_permission("ai.workflows.manage")),
+    session: AsyncSession = Depends(get_db_session),
+) -> AIWorkflowRead:
+    return await create_workflow(
+        session, tenant=tenant, payload=payload, ip_address=get_client_ip(request)
+    )
+
+
+@router.post("/workflows/suggest", response_model=AIWorkflowSuggestResponse)
+async def suggest_workflow_endpoint(
+    payload: AIWorkflowSuggestRequest,
+    tenant: TenantContext = Depends(require_permission("ai.workflows.manage")),
+    session: AsyncSession = Depends(get_db_session),
+    llm_provider: LLMProvider = Depends(get_llm_provider),
+    settings: Settings = Depends(get_settings),
+) -> AIWorkflowSuggestResponse:
+    return await suggest_workflow_from_goal(
+        session,
+        tenant=tenant,
+        goal=payload.goal,
+        llm_provider=llm_provider,
+        settings=settings,
+    )
+
+
+@router.get("/workflows/runs", response_model=list[AIWorkflowRunRead])
+async def list_workflow_runs_endpoint(
+    workflow_id: uuid.UUID | None = Query(default=None),
+    tenant: TenantContext = Depends(require_permission("ai.workflows.read")),
+    session: AsyncSession = Depends(get_db_session),
+) -> list[AIWorkflowRunRead]:
+    return await list_workflow_runs(session, tenant=tenant, workflow_id=workflow_id)
+
+
+@router.patch("/workflows/{workflow_id}", response_model=AIWorkflowRead)
+async def update_workflow_endpoint(
+    workflow_id: uuid.UUID,
+    payload: AIWorkflowUpdate,
+    request: Request,
+    tenant: TenantContext = Depends(require_permission("ai.workflows.manage")),
+    session: AsyncSession = Depends(get_db_session),
+) -> AIWorkflowRead:
+    return await update_workflow(
+        session,
+        tenant=tenant,
+        workflow_id=workflow_id,
+        payload=payload,
+        ip_address=get_client_ip(request),
+    )
+
+
+@router.delete("/workflows/{workflow_id}", status_code=status.HTTP_204_NO_CONTENT)
+async def delete_workflow_endpoint(
+    workflow_id: uuid.UUID,
+    request: Request,
+    tenant: TenantContext = Depends(require_permission("ai.workflows.manage")),
+    session: AsyncSession = Depends(get_db_session),
+) -> None:
+    await delete_workflow(
+        session, tenant=tenant, workflow_id=workflow_id, ip_address=get_client_ip(request)
+    )
+
+
+@router.post("/workflows/{workflow_id}/test", response_model=AIWorkflowRunRead)
+async def test_workflow_endpoint(
+    workflow_id: uuid.UUID,
+    payload: AIWorkflowTestRequest,
+    request: Request,
+    tenant: TenantContext = Depends(require_permission("ai.workflows.manage")),
+    session: AsyncSession = Depends(get_db_session),
+    llm_provider: LLMProvider = Depends(get_llm_provider),
+    settings: Settings = Depends(get_settings),
+) -> AIWorkflowRunRead:
+    return await test_run_workflow(
+        session,
+        tenant=tenant,
+        workflow_id=workflow_id,
+        payload=payload,
+        llm_provider=llm_provider,
+        settings=settings,
+        ip_address=get_client_ip(request),
+    )
+
+
+@router.post("/workflows/runs/{run_id}/retry", response_model=AIWorkflowRunRead)
+async def retry_workflow_run_endpoint(
+    run_id: uuid.UUID,
+    request: Request,
+    tenant: TenantContext = Depends(require_permission("ai.workflows.manage")),
+    session: AsyncSession = Depends(get_db_session),
+    llm_provider: LLMProvider = Depends(get_llm_provider),
+    settings: Settings = Depends(get_settings),
+) -> AIWorkflowRunRead:
+    return await retry_workflow_run(
+        session,
+        tenant=tenant,
+        run_id=run_id,
+        llm_provider=llm_provider,
+        settings=settings,
+        ip_address=get_client_ip(request),
     )

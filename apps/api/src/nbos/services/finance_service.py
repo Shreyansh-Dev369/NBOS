@@ -51,6 +51,7 @@ from nbos.schemas.finance import (
 from nbos.services._helpers import escape_like, money, qty
 from nbos.services.audit_service import record_audit_event
 from nbos.services.notification_service import notify_users_with_permission
+from nbos.services.workflow_service import dispatch_workflow_event
 
 _DEFAULT_CATEGORIES: tuple[tuple[str, str], ...] = (
     ("Sales Revenue", "income"),
@@ -653,6 +654,20 @@ async def create_invoice(
         ip_address=ip_address,
         metadata={"invoice_number": inv_number, "total_amount": str(total_amount)},
     )
+    await dispatch_workflow_event(
+        session,
+        organization_id=tenant.organization_id,
+        event_type="invoice.created",
+        event_id=f"invoice.created:{invoice.id}",
+        payload={
+            "invoice_id": str(invoice.id),
+            "invoice_number": inv_number,
+            "total_amount": str(total_amount),
+            "currency": invoice.currency,
+            "status": invoice.status,
+        },
+        tenant=tenant,
+    )
     await session.commit()
     return await get_invoice_detail(session, tenant=tenant, invoice_id=invoice.id)
 
@@ -1031,6 +1046,21 @@ async def record_invoice_payment(
             "balance_due": str(inv.balance_due),
         },
     )
+    await dispatch_workflow_event(
+        session,
+        organization_id=tenant.organization_id,
+        event_type="payment.recorded",
+        event_id=f"payment.recorded:{payment.id}",
+        payload={
+            "payment_id": str(payment.id),
+            "invoice_id": str(inv.id),
+            "invoice_number": inv.invoice_number,
+            "payment_amount": str(pay_amt),
+            "balance_due": str(inv.balance_due),
+            "status": inv.status,
+        },
+        tenant=tenant,
+    )
     try:
         await session.commit()
     except IntegrityError as exc:
@@ -1140,7 +1170,21 @@ async def sync_overdue_invoice_notifications(
         )
         if count > 0:
             created += 1
-    if created > 0:
+        await dispatch_workflow_event(
+            session,
+            organization_id=tenant.organization_id,
+            event_type="invoice.overdue",
+            event_id=f"invoice.overdue:{inv.id}:{today.isoformat()}",
+            payload={
+                "invoice_id": str(inv.id),
+                "invoice_number": inv.invoice_number,
+                "customer_name": inv.customer.name,
+                "balance_due": str(inv.balance_due),
+                "currency": inv.currency,
+            },
+            tenant=tenant,
+        )
+    if created > 0 or rows:
         await session.commit()
     return created
 

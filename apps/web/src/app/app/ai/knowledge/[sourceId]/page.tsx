@@ -2,18 +2,21 @@
 
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
-import { useState } from "react";
-import { ArrowLeft, RefreshCw, Trash2 } from "lucide-react";
+import { useState, type FormEvent } from "react";
+import { ArrowLeft, Pencil, RefreshCw, Trash2 } from "lucide-react";
 import { AISubNav } from "@/components/ai/ai-subnav";
 import { AppShell } from "@/components/shell/app-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { Dialog } from "@/components/ui/dialog";
+import { FormField, Input, Textarea } from "@/components/ui/form-field";
 import { MetricStrip } from "@/components/ui/metric-card";
 import { PagePanel } from "@/components/ui/page-panel";
 import { ErrorState, LoadingState } from "@/components/ui/state-view";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useAsyncResource } from "@/lib/use-async-resource";
+import { formatDisplayDateTime } from "@/components/modules/module-shared";
 import type { AIKnowledgeSourceDetailRead } from "@/lib/types";
 
 export default function KnowledgeDocumentDetailPage() {
@@ -26,6 +29,9 @@ export default function KnowledgeDocumentDetailPage() {
 
   const [busy, setBusy] = useState(false);
   const [mutationError, setMutationError] = useState<string | null>(null);
+  const [editOpen, setEditOpen] = useState(false);
+  const [editTitle, setEditTitle] = useState("");
+  const [editContent, setEditContent] = useState("");
 
   const { data: doc, loading, error, reload } =
     useAsyncResource<AIKnowledgeSourceDetailRead | null>(
@@ -92,6 +98,19 @@ export default function KnowledgeDocumentDetailPage() {
           </Link>
           {canWrite && doc && (
             <>
+              <Button
+                size="sm"
+                variant="secondary"
+                disabled={busy}
+                onClick={() => {
+                  setEditTitle(doc.title);
+                  setEditContent("");
+                  setEditOpen(true);
+                }}
+              >
+                <Pencil className="h-3.5 w-3.5" />
+                Edit
+              </Button>
               <Button
                 size="sm"
                 variant="secondary"
@@ -191,8 +210,111 @@ export default function KnowledgeDocumentDetailPage() {
               </div>
             )}
           </PagePanel>
+
+          <PagePanel
+            title={`Version History (${doc.versions?.length ?? 0})`}
+            subtitle="Immutable ingestion and re-indexing snapshots recorded per document revision."
+          >
+            {!doc.versions || doc.versions.length === 0 ? (
+              <p className="text-xs text-[var(--nbos-ink-muted)]">
+                No historical version snapshots recorded yet.
+              </p>
+            ) : (
+              <div className="divide-y divide-[var(--nbos-border-subtle)] rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-subtle)] text-xs">
+                {doc.versions.map((ver) => (
+                  <div
+                    key={ver.id}
+                    className="flex flex-wrap items-center justify-between gap-2 px-3 py-2.5"
+                  >
+                    <div>
+                      <span className="nbos-mono font-bold text-[var(--nbos-ink-primary)]">
+                        v{ver.version}
+                      </span>{" "}
+                      <Badge tone={ver.status === "indexed" ? "success" : "neutral"}>
+                        {ver.status}
+                      </Badge>{" "}
+                      <span className="text-[var(--nbos-ink-secondary)]">
+                        {ver.notes || "Indexed revision"}
+                      </span>
+                    </div>
+                    <span className="nbos-mono text-[11px] text-[var(--nbos-ink-muted)]">
+                      {ver.chunk_count} chunks · {ver.embedding_model || "-"} (
+                      {ver.embedding_dim ?? "-"}d) ·{" "}
+                      {formatDisplayDateTime(ver.created_at)}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </PagePanel>
         </div>
       ) : null}
+
+      <Dialog
+        open={editOpen}
+        onClose={() => setEditOpen(false)}
+        title="Edit Knowledge Source"
+        description="Updating text content creates a new immutable document version and re-indexes chunks."
+      >
+        <form
+          onSubmit={async (e: FormEvent) => {
+            e.preventDefault();
+            if (!orgId) return;
+            setBusy(true);
+            setMutationError(null);
+            try {
+              await apiFetch(
+                `/api/v1/organizations/${orgId}/ai/knowledge/${sourceId}`,
+                {
+                  method: "PATCH",
+                  body: JSON.stringify({
+                    title: editTitle.trim() || undefined,
+                    content_text: editContent.trim() || undefined,
+                  }),
+                }
+              );
+              setEditOpen(false);
+              await reload();
+            } catch (err) {
+              setMutationError(
+                err instanceof ApiClientError ? err.message : "Update failed."
+              );
+            } finally {
+              setBusy(false);
+            }
+          }}
+          className="space-y-4"
+        >
+          <FormField label="Document Title" htmlFor="kb-edit-title" required>
+            <Input
+              id="kb-edit-title"
+              value={editTitle}
+              onChange={(e) => setEditTitle(e.target.value)}
+            />
+          </FormField>
+          <FormField
+            label="Replace Text Content (optional)"
+            htmlFor="kb-edit-content"
+            hint="Leave blank to rename metadata without changing indexed chunks."
+          >
+            <Textarea
+              id="kb-edit-content"
+              rows={5}
+              value={editContent}
+              onChange={(e) => setEditContent(e.target.value)}
+              placeholder="Paste updated Markdown or policy text..."
+            />
+          </FormField>
+          <div className="flex justify-end gap-2">
+            <Button variant="secondary" onClick={() => setEditOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit" loading={busy}>
+              Save &amp; re-index
+            </Button>
+          </div>
+        </form>
+      </Dialog>
     </AppShell>
   );
 }

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -16,6 +17,13 @@ class LLMResponse:
     output_tokens: int = 0
     total_tokens: int = 0
     raw_usage: dict[str, Any] | None = None
+
+
+@dataclass(frozen=True)
+class LLMStreamChunk:
+    delta_text: str
+    done: bool = False
+    response: LLMResponse | None = None
 
 
 @dataclass(frozen=True)
@@ -36,6 +44,12 @@ class LLMProvider(Protocol):
     model_name: str
 
     async def generate(self, *, system_prompt: str, user_prompt: str) -> LLMResponse: ...
+
+
+class StreamingLLMProvider(LLMProvider, Protocol):
+    def stream_generate(
+        self, *, system_prompt: str, user_prompt: str
+    ) -> AsyncIterator[LLMStreamChunk]: ...
 
 
 class EmbeddingProvider(Protocol):

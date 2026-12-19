@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import hashlib
 import uuid
 
 from sqlalchemy import select
@@ -18,7 +19,11 @@ from nbos.db.repository import TenantContext
 from nbos.domain.permissions import VALID_PERMISSION_CODES
 from nbos.schemas.ai import AIKnowledgeSourceCreate, AIKnowledgeSourceRead
 from nbos.services.audit_service import record_audit_event
-from nbos.services.rag_service import _index_chunks_for_source, _source_to_read
+from nbos.services.rag_service import (
+    _index_chunks_for_source,
+    _source_to_read,
+    record_knowledge_version,
+)
 
 
 def get_ai_status(settings: Settings) -> ProviderStatus:
@@ -72,7 +77,10 @@ async def register_knowledge_source(
     await session.flush()
 
     if payload.content_text and payload.content_text.strip() and embedding_provider and settings:
-        source.extracted_text = payload.content_text.strip()
+        clean_text = payload.content_text.strip()
+        source.extracted_text = clean_text
+        source.content_sha256 = hashlib.sha256(clean_text.encode("utf-8")).hexdigest()
+        source.file_size_bytes = len(clean_text.encode("utf-8"))
         sections = extract_document_sections(
             ext=".md",
             raw_bytes=source.extracted_text.encode("utf-8"),
@@ -88,6 +96,9 @@ async def register_knowledge_source(
             source=source,
             chunk_drafts=drafts,
             embedding_provider=embedding_provider,
+        )
+        await record_knowledge_version(
+            session, tenant=tenant, source=source, notes="Pasted text ingested"
         )
 
     await record_audit_event(

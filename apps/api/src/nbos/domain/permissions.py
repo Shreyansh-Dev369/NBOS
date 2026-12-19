@@ -62,6 +62,21 @@ PERMISSION_CATALOG: tuple[PermissionSpec, ...] = (
         "ai_assistant",
         "Inspect tenant AI usage, cost telemetry, and quota policies.",
     ),
+    PermissionSpec(
+        "ai.manage",
+        "ai_assistant",
+        "Configure AI models, specialist agents, and tenant quota policies.",
+    ),
+    PermissionSpec(
+        "ai.workflows.read",
+        "ai_assistant",
+        "View automated business workflows and execution runs.",
+    ),
+    PermissionSpec(
+        "ai.workflows.manage",
+        "ai_assistant",
+        "Create, toggle, and run automated business workflows.",
+    ),
 )
 
 VALID_PERMISSION_CODES: frozenset[str] = frozenset(p.code for p in PERMISSION_CATALOG)
@@ -111,6 +126,8 @@ SYSTEM_ROLE_DEFINITIONS: dict[str, dict[str, object]] = {
             "ai.use",
             "ai.knowledge.write",
             "ai.usage.read",
+            "ai.workflows.read",
+            "ai.workflows.manage",
         ),
     },
     "employee": {

@@ -9,24 +9,32 @@ import { DataTable, type TableColumn } from "@/components/ui/data-table";
 import { FormField, Input } from "@/components/ui/form-field";
 import { MetricStrip } from "@/components/ui/metric-card";
 import { PagePanel } from "@/components/ui/page-panel";
+import { ModelRegistryPanel } from "@/components/ai/model-registry-panel";
 import { ErrorState, LoadingState } from "@/components/ui/state-view";
 import { AreaTrendChart } from "@/components/ui/trend-chart";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useAsyncResource } from "@/lib/use-async-resource";
-import type { AIExecutionRead, AIUsageSummaryRead } from "@/lib/types";
+import type {
+  AIExecutionRead,
+  AIModelConfigRead,
+  AIUsageSummaryRead,
+} from "@/lib/types";
 
 interface UsageBundle {
   summary: AIUsageSummaryRead | null;
   executions: AIExecutionRead[];
+  models: AIModelConfigRead[];
 }
 
-const INITIAL_USAGE: UsageBundle = { summary: null, executions: [] };
+const INITIAL_USAGE: UsageBundle = { summary: null, executions: [], models: [] };
 
 export default function AIUsagePage() {
   const { activeMembership, hasPermission } = useAuth();
   const orgId = activeMembership?.organization_id;
   const canSetPolicy = hasPermission("ai.approve");
+  const canManageModels =
+    hasPermission("ai.manage") || hasPermission("ai.approve");
 
   const [days, setDays] = useState(30);
   const [dailyLimit, setDailyLimit] = useState("");
@@ -36,15 +44,22 @@ export default function AIUsagePage() {
 
   const { data, loading, error, reload } = useAsyncResource<UsageBundle>(
     async () => {
-      const [summary, executions] = await Promise.all([
+      const [summary, executions, models] = await Promise.all([
         apiFetch<AIUsageSummaryRead>(
           `/api/v1/organizations/${orgId}/ai/usage?days=${days}`
         ),
         apiFetch<AIExecutionRead[]>(
           `/api/v1/organizations/${orgId}/ai/executions`
         ),
+        apiFetch<AIModelConfigRead[]>(
+          `/api/v1/organizations/${orgId}/ai/models`
+        ).catch(() => [] as AIModelConfigRead[]),
       ]);
-      return { summary, executions };
+      return {
+        summary,
+        executions,
+        models: Array.isArray(models) ? models : [],
+      };
     },
     INITIAL_USAGE,
     Boolean(orgId),
@@ -324,6 +339,46 @@ export default function AIUsagePage() {
               </PagePanel>
             </div>
           </div>
+
+          {(s.by_user && s.by_user.length > 0) ||
+          typeof s.embedding_requests === "number" ? (
+            <PagePanel
+              title="Usage by User & Embedding Telemetry"
+              subtitle={`Embedding requests: ${s.embedding_requests ?? 0} (${s.embedding_tokens ?? 0} tok) · Costed requests: ${s.cost_known_requests ?? 0}`}
+            >
+              {!s.by_user || s.by_user.length === 0 ? (
+                <p className="text-xs text-[var(--nbos-ink-muted)]">
+                  No per-user AI executions recorded in this window.
+                </p>
+              ) : (
+                <div className="divide-y divide-[var(--nbos-border-subtle)] rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-subtle)] text-xs">
+                  {s.by_user.map((row) => (
+                    <div
+                      key={row.key}
+                      className="flex items-center justify-between px-3 py-2.5"
+                    >
+                      <span className="font-semibold text-[var(--nbos-ink-primary)]">
+                        {row.key}
+                      </span>
+                      <span className="nbos-mono text-[var(--nbos-ink-secondary)]">
+                        {row.requests} req · {row.total_tokens} tok · {row.failed_requests} err · $
+                        {Number(row.estimated_cost_usd).toFixed(4)}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </PagePanel>
+          ) : null}
+
+          {orgId && (
+            <ModelRegistryPanel
+              orgId={orgId}
+              models={data.models}
+              canManage={canManageModels}
+              onUpdated={reload}
+            />
+          )}
 
           <section className="space-y-3">
             <h2 className="text-sm font-bold uppercase tracking-[0.05em] text-[var(--nbos-ink-secondary)]">

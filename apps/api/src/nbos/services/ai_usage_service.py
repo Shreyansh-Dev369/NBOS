@@ -12,7 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from nbos.ai.registry import estimate_cost_usd
 from nbos.core.errors import QuotaExceededError
-from nbos.db.models import AIExecutionRecord, AITenantPolicy
+from nbos.db.models import AIExecutionRecord, AIModelConfig, AITenantPolicy, User
 from nbos.db.repository import TenantContext
 from nbos.schemas.ai import (
     AITenantPolicyRead,
@@ -126,14 +126,38 @@ async def record_ai_execution(
     total_tokens: int | None = None,
     latency_ms: int = 0,
     error_code: str = "",
+    correlation_id: str = "",
+    agent_code: str = "",
+    workflow_run_id: uuid.UUID | None = None,
     metadata: dict[str, Any] | None = None,
 ) -> AIExecutionRecord:
     resolved_total = (
         total_tokens if total_tokens is not None else (input_tokens + output_tokens)
     )
-    cost = estimate_cost_usd(
+    computed_cost = estimate_cost_usd(
         model=model, input_tokens=input_tokens, output_tokens=output_tokens
-    ) or Decimal("0.000000")
+    )
+    cost_known = computed_cost is not None
+    if computed_cost is None and (input_tokens > 0 or output_tokens > 0):
+        cfg = (
+            await session.execute(
+                select(AIModelConfig).where(
+                    AIModelConfig.organization_id == organization_id,
+                    AIModelConfig.model_id == model,
+                    AIModelConfig.cost_known.is_(True),
+                )
+            )
+        ).scalar_one_or_none()
+        if cfg is not None:
+            in_r = cfg.input_cost_per_1m or Decimal("0")
+            out_r = cfg.output_cost_per_1m or Decimal("0")
+            computed_cost = (
+                (Decimal(input_tokens) * in_r / Decimal("1000000"))
+                + (Decimal(output_tokens) * out_r / Decimal("1000000"))
+            )
+            cost_known = True
+
+    cost = computed_cost or Decimal("0.000000")
     rec = AIExecutionRecord(
         organization_id=organization_id,
         actor_user_id=actor_user_id,
@@ -148,6 +172,10 @@ async def record_ai_execution(
         output_tokens=max(0, output_tokens),
         total_tokens=max(0, resolved_total),
         estimated_cost_usd=cost,
+        cost_known=cost_known,
+        correlation_id=correlation_id[:64],
+        agent_code=agent_code[:64],
+        workflow_run_id=workflow_run_id,
         error_code=error_code[:64],
         latency_ms=max(0, latency_ms),
         metadata_json=metadata or {},
@@ -299,6 +327,44 @@ async def get_ai_usage_summary(
         updated_at=policy.updated_at if policy else None,
     )
 
+    actor_ids = {r.actor_user_id for r in records if r.actor_user_id is not None}
+    user_labels: dict[uuid.UUID, str] = {}
+    if actor_ids:
+        users = (
+            await session.execute(select(User).where(User.id.in_(actor_ids)))
+        ).scalars().all()
+        user_labels = {u.id: u.full_name or u.email for u in users}
+
+    user_buckets: dict[str, dict[str, Any]] = {}
+    for r in records:
+        u_key = (
+            user_labels.get(r.actor_user_id, str(r.actor_user_id))
+            if r.actor_user_id
+            else "system_automation"
+        )
+        ub = user_buckets.setdefault(
+            u_key,
+            {"requests": 0, "total_tokens": 0, "failed": 0, "cost": Decimal("0.000000")},
+        )
+        ub["requests"] += 1
+        ub["total_tokens"] += r.total_tokens
+        if r.status != "success":
+            ub["failed"] += 1
+        ub["cost"] += r.estimated_cost_usd
+    by_user = [
+        AIUsageBreakdown(
+            key=k,
+            requests=v["requests"],
+            total_tokens=v["total_tokens"],
+            failed_requests=v["failed"],
+            estimated_cost_usd=v["cost"],
+        )
+        for k, v in sorted(user_buckets.items(), key=lambda kv: kv[1]["requests"], reverse=True)
+    ]
+    embedding_requests = sum(1 for r in records if r.request_type == "embedding")
+    embedding_tokens = sum(r.total_tokens for r in records if r.request_type == "embedding")
+    cost_known_requests = sum(1 for r in records if r.cost_known)
+
     return AIUsageSummaryRead(
         days=days,
         total_requests=total_requests,
@@ -309,10 +375,14 @@ async def get_ai_usage_summary(
         total_output_tokens=out_tokens,
         total_tokens=tot_tokens,
         total_estimated_cost_usd=tot_cost,
+        embedding_requests=embedding_requests,
+        embedding_tokens=embedding_tokens,
+        cost_known_requests=cost_known_requests,
         current_24h_requests=current_24h,
         current_month_tokens=current_month_tokens,
         policy=policy_read,
         by_provider=_group("provider"),
         by_feature=_group("request_type"),
+        by_user=by_user,
         daily_series=daily_series,
     )

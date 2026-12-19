@@ -50,6 +50,7 @@ from nbos.schemas.tasks import (
 from nbos.services._helpers import as_utc, escape_like, org_today, safe_zoneinfo
 from nbos.services.audit_service import record_audit_event
 from nbos.services.notification_service import create_notification_if_absent
+from nbos.services.workflow_service import dispatch_workflow_event
 
 _VALID_STATUSES = frozenset(
     {"todo", "in_progress", "in_review", "blocked", "completed", "cancelled"}
@@ -580,6 +581,20 @@ async def create_task_internal(
             "assignee_user_id": str(task.assignee_user_id) if task.assignee_user_id else None,
         },
     )
+    if task.assignee_user_id is not None:
+        await dispatch_workflow_event(
+            session,
+            organization_id=tenant.organization_id,
+            event_type="task.assigned",
+            event_id=f"task.assigned:{task.id}:{task.assignee_user_id}",
+            payload={
+                "task_id": str(task.id),
+                "title": task.title,
+                "priority": task.priority,
+                "assignee_user_id": str(task.assignee_user_id),
+            },
+            tenant=tenant,
+        )
     return task
 
 
@@ -1218,6 +1233,20 @@ async def update_task(
             ip_address=ip_address,
             metadata={"changes": changes},
         )
+        if any(c.startswith("assignee") for c in changes) and task.assignee_user_id is not None:
+            await dispatch_workflow_event(
+                session,
+                organization_id=tenant.organization_id,
+                event_type="task.assigned",
+                event_id=f"task.assigned:{task.id}:{task.assignee_user_id}:{len(changes)}",
+                payload={
+                    "task_id": str(task.id),
+                    "title": task.title,
+                    "priority": task.priority,
+                    "assignee_user_id": str(task.assignee_user_id),
+                },
+                tenant=tenant,
+            )
 
     await session.commit()
     loaded = await _load_task_with_relations(
@@ -1665,7 +1694,23 @@ async def sync_task_deadline_notifications(
         )
         if notif is not None:
             created += 1
+        if is_over:
+            await dispatch_workflow_event(
+                session,
+                organization_id=tenant.organization_id,
+                event_type="task.overdue",
+                event_id=f"task.overdue:{task.id}:{today.isoformat()}",
+                payload={
+                    "task_id": str(task.id),
+                    "title": task.title,
+                    "priority": task.priority,
+                    "assignee_user_id": (
+                        str(task.assignee_user_id) if task.assignee_user_id else None
+                    ),
+                },
+                tenant=tenant,
+            )
 
-    if created > 0:
+    if created > 0 or tasks:
         await session.commit()
     return created

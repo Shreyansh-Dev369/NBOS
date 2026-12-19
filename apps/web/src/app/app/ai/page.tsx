@@ -14,18 +14,20 @@ import { AISubNav } from "@/components/ai/ai-subnav";
 import { AppShell } from "@/components/shell/app-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { FormField, Select, Textarea } from "@/components/ui/form-field";
+import { FormField, Input, Select, Textarea } from "@/components/ui/form-field";
 import { PagePanel } from "@/components/ui/page-panel";
 import { ErrorState, LoadingState } from "@/components/ui/state-view";
 import { ApiClientError, apiFetch, apiStreamFetch } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useAsyncResource } from "@/lib/use-async-resource";
 import type {
+  AIAgentSpecRead,
   AIAssistantChatResponse,
   AICitationRead,
   AIConversationDetailRead,
   AIConversationRead,
   AIKnowledgeCollectionRead,
+  AIModelConfigRead,
   AIProviderStatusRead,
 } from "@/lib/types";
 
@@ -33,6 +35,8 @@ interface AssistantBundle {
   status: AIProviderStatusRead | null;
   conversations: AIConversationRead[];
   collections: AIKnowledgeCollectionRead[];
+  agents: AIAgentSpecRead[];
+  models: AIModelConfigRead[];
   activeDetail: AIConversationDetailRead | null;
 }
 
@@ -40,6 +44,8 @@ const INITIAL_BUNDLE: AssistantBundle = {
   status: null,
   conversations: [],
   collections: [],
+  agents: [],
+  models: [],
   activeDetail: null,
 };
 
@@ -66,6 +72,10 @@ export default function AIAssistantPage() {
   const [selectedConvId, setSelectedConvId] = useState<string | null>(null);
   const [collectionId, setCollectionId] = useState("");
   const [includeKnowledge, setIncludeKnowledge] = useState(true);
+  const [agentCode, setAgentCode] = useState("");
+  const [modelId, setModelId] = useState("");
+  const [dateFrom, setDateFrom] = useState("");
+  const [dateTo, setDateTo] = useState("");
   const [prompt, setPrompt] = useState("");
   const [streamingText, setStreamingText] = useState("");
   const [sending, setSending] = useState(false);
@@ -73,22 +83,38 @@ export default function AIAssistantPage() {
 
   const { data, loading, error, reload } = useAsyncResource<AssistantBundle>(
     async () => {
-      const [status, conversations, collections] = await Promise.all([
-        apiFetch<AIProviderStatusRead>(`/api/v1/organizations/${orgId}/ai/status`),
-        apiFetch<AIConversationRead[]>(
-          `/api/v1/organizations/${orgId}/ai/conversations`
-        ),
-        apiFetch<AIKnowledgeCollectionRead[]>(
-          `/api/v1/organizations/${orgId}/ai/collections`
-        ),
-      ]);
+      const [status, conversations, collections, agents, models] =
+        await Promise.all([
+          apiFetch<AIProviderStatusRead>(
+            `/api/v1/organizations/${orgId}/ai/status`
+          ),
+          apiFetch<AIConversationRead[]>(
+            `/api/v1/organizations/${orgId}/ai/conversations`
+          ),
+          apiFetch<AIKnowledgeCollectionRead[]>(
+            `/api/v1/organizations/${orgId}/ai/collections`
+          ),
+          apiFetch<AIAgentSpecRead[]>(
+            `/api/v1/organizations/${orgId}/ai/agents`
+          ).catch(() => [] as AIAgentSpecRead[]),
+          apiFetch<AIModelConfigRead[]>(
+            `/api/v1/organizations/${orgId}/ai/models`
+          ).catch(() => [] as AIModelConfigRead[]),
+        ]);
       const targetId = selectedConvId;
       const activeDetail = targetId
         ? await apiFetch<AIConversationDetailRead>(
             `/api/v1/organizations/${orgId}/ai/conversations/${targetId}`
           ).catch(() => null)
         : null;
-      return { status, conversations, collections, activeDetail };
+      return {
+        status,
+        conversations,
+        collections,
+        agents: Array.isArray(agents) ? agents : [],
+        models: Array.isArray(models) ? models : [],
+        activeDetail,
+      };
     },
     INITIAL_BUNDLE,
     Boolean(orgId),
@@ -131,6 +157,10 @@ export default function AIAssistantPage() {
             message: textToSend.trim(),
             collection_id: collectionId || null,
             include_knowledge: includeKnowledge,
+            agent_code: agentCode || null,
+            model_id: modelId || null,
+            date_from: dateFrom || null,
+            date_to: dateTo || null,
           }),
         }
       );
@@ -323,6 +353,63 @@ export default function AIAssistantPage() {
                     </Select>
                   </FormField>
                 )}
+                {data.agents.length > 0 && (
+                  <FormField label="Specialist Agent Persona" htmlFor="ai-agent-mode">
+                    <Select
+                      id="ai-agent-mode"
+                      value={agentCode}
+                      onChange={(e) => setAgentCode(e.target.value)}
+                    >
+                      <option value="">General NBOS Assistant</option>
+                      {data.agents.map((a) => (
+                        <option
+                          key={a.agent_code}
+                          value={a.agent_code}
+                          disabled={!a.caller_authorized}
+                        >
+                          {a.name}
+                          {!a.caller_authorized ? " (restricted)" : ""}
+                        </option>
+                      ))}
+                    </Select>
+                  </FormField>
+                )}
+                {data.models.some((m) => m.capability === "chat" && m.is_enabled) && (
+                  <FormField label="Chat Model" htmlFor="ai-model-select">
+                    <Select
+                      id="ai-model-select"
+                      value={modelId}
+                      onChange={(e) => setModelId(e.target.value)}
+                    >
+                      <option value="">Tenant default model</option>
+                      {data.models
+                        .filter((m) => m.capability === "chat" && m.is_enabled)
+                        .map((m) => (
+                          <option key={m.model_id} value={m.model_id}>
+                            {m.display_name} ({m.provider})
+                          </option>
+                        ))}
+                    </Select>
+                  </FormField>
+                )}
+                <div className="space-y-3">
+                  <FormField label="From Date" htmlFor="ai-date-from">
+                    <Input
+                      id="ai-date-from"
+                      type="date"
+                      value={dateFrom}
+                      onChange={(e) => setDateFrom(e.target.value)}
+                    />
+                  </FormField>
+                  <FormField label="To Date" htmlFor="ai-date-to">
+                    <Input
+                      id="ai-date-to"
+                      type="date"
+                      value={dateTo}
+                      onChange={(e) => setDateTo(e.target.value)}
+                    />
+                  </FormField>
+                </div>
               </div>
             </PagePanel>
 

@@ -62,6 +62,7 @@ from nbos.services.task_service import (
     batch_task_extras,
     create_task_internal,
 )
+from nbos.services.workflow_service import dispatch_workflow_event
 
 _CLOSED_PROJECT_STATUSES = frozenset({"completed", "cancelled", "archived"})
 _VALID_PROJECT_TRANSITIONS: dict[str, frozenset[str]] = {
@@ -863,6 +864,21 @@ async def create_project_internal(
         actor_user_id=tenant.user_id,
         ip_address=ip_address,
         metadata={"code": code, "priority": project.priority},
+    )
+    await dispatch_workflow_event(
+        session,
+        organization_id=tenant.organization_id,
+        event_type="project.created",
+        event_id=f"project.created:{project.id}",
+        payload={
+            "project_id": str(project.id),
+            "code": code,
+            "name": project.name,
+            "priority": project.priority,
+            "status": project.status,
+            "owner_user_id": str(owner_id) if owner_id else None,
+        },
+        tenant=tenant,
     )
     return project
 
@@ -1697,6 +1713,21 @@ async def update_milestone(
             ip_address=ip_address,
             metadata={"changes": changes},
         )
+        if event_type == "project.milestone_completed":
+            await dispatch_workflow_event(
+                session,
+                organization_id=tenant.organization_id,
+                event_type="milestone.completed",
+                event_id=f"milestone.completed:{ms.id}",
+                payload={
+                    "milestone_id": str(ms.id),
+                    "title": ms.title,
+                    "project_id": str(project.id),
+                    "project_name": project.name,
+                    "owner_user_id": str(ms.owner_user_id or project.owner_user_id or ""),
+                },
+                tenant=tenant,
+            )
         await session.commit()
 
     loaded = (
@@ -2027,6 +2058,27 @@ async def sync_project_deadline_notifications(
         if notif is not None:
             created += 1
 
-    if created > 0:
+    delayed_projects = [
+        p
+        for p in projects
+        if p.target_end_date is not None and p.target_end_date < today
+    ]
+    for dp in delayed_projects:
+        await dispatch_workflow_event(
+            session,
+            organization_id=tenant.organization_id,
+            event_type="project.delayed",
+            event_id=f"project.delayed:{dp.id}:{today.isoformat()}",
+            payload={
+                "project_id": str(dp.id),
+                "code": dp.code,
+                "name": dp.name,
+                "target_end_date": dp.target_end_date.isoformat() if dp.target_end_date else "",
+                "owner_user_id": str(dp.owner_user_id) if dp.owner_user_id else None,
+            },
+            tenant=tenant,
+        )
+
+    if created > 0 or delayed_projects:
         await session.commit()
     return TaskNotificationSyncResponse(notifications_created=created)

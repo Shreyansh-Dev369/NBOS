@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from nbos.ai.providers.base import EmbeddingResponse, LLMResponse
-from nbos.ai.providers.http_client import post_json_with_retry
+from collections.abc import AsyncIterator
+
+from nbos.ai.providers.base import EmbeddingResponse, LLMResponse, LLMStreamChunk
+from nbos.ai.providers.http_client import post_json_with_retry, post_sse_json_stream
 from nbos.core.errors import AppError
 
 
@@ -56,6 +58,59 @@ class OpenAILLMProvider:
             output_tokens=out_tok,
             total_tokens=tot_tok,
             raw_usage=usage if isinstance(usage, dict) else None,
+        )
+
+    async def stream_generate(
+        self, *, system_prompt: str, user_prompt: str
+    ) -> AsyncIterator[LLMStreamChunk]:
+        chunks_text: list[str] = []
+        in_tok = 0
+        out_tok = 0
+        tot_tok = 0
+        finish = "stop"
+        async for data in post_sse_json_stream(
+            url="https://api.openai.com/v1/chat/completions",
+            headers={"Authorization": f"Bearer {self._api_key}"},
+            payload={
+                "model": self.model_name,
+                "temperature": 0.2,
+                "stream": True,
+                "stream_options": {"include_usage": True},
+                "messages": [
+                    {"role": "system", "content": system_prompt},
+                    {"role": "user", "content": user_prompt},
+                ],
+            },
+            provider_label="OpenAI",
+            timeout_seconds=self._timeout_seconds,
+        ):
+            choices = data.get("choices") or []
+            if choices:
+                delta_obj = choices[0].get("delta") or {}
+                delta = str(delta_obj.get("content") or "")
+                if delta:
+                    chunks_text.append(delta)
+                    yield LLMStreamChunk(delta_text=delta)
+                if choices[0].get("finish_reason"):
+                    finish = str(choices[0]["finish_reason"])
+            usage = data.get("usage") or {}
+            if usage:
+                in_tok = int(usage.get("prompt_tokens") or in_tok)
+                out_tok = int(usage.get("completion_tokens") or out_tok)
+                tot_tok = int(usage.get("total_tokens") or (in_tok + out_tok))
+
+        yield LLMStreamChunk(
+            delta_text="",
+            done=True,
+            response=LLMResponse(
+                provider=self.provider_name,
+                model=self.model_name,
+                content="".join(chunks_text).strip(),
+                finish_reason=finish,
+                input_tokens=in_tok,
+                output_tokens=out_tok,
+                total_tokens=tot_tok,
+            ),
         )
 
 

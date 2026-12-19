@@ -22,6 +22,7 @@ dependencies = [
     "PyJWT==2.13.0",
     "httpx==0.28.1",
     "python-multipart==0.0.32",
+    "mcp>=1.2.0,<2",
 ]
 
 [project.optional-dependencies]
@@ -70,5 +71,5 @@ plugins = ["pydantic.mypy"]
 mypy_path = "src"
 
 [[tool.mypy.overrides]]
-module = ["pgvector.*", "argon2.*"]
+module = ["pgvector.*", "argon2.*", "mcp.*", "cryptography.*", "jsonschema.*"]
 ignore_missing_imports = true

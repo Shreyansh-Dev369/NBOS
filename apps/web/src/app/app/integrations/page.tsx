@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { DataTable, type TableColumn } from "@/components/ui/data-table";
 import { FormField, Input } from "@/components/ui/form-field";
 import { PagePanel } from "@/components/ui/page-panel";
+import { MCPConsole } from "@/components/ai/mcp-console";
 import { ErrorState, LoadingState } from "@/components/ui/state-view";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
@@ -154,6 +155,13 @@ export default function IntegrationsAndAIPage() {
               ))}
             </div>
           </PagePanel>
+
+          {orgId && (
+            <MCPConsole
+              orgId={orgId}
+              canManage={hasPermission("integrations.manage")}
+            />
+          )}
 
           {data.aiStatus && (
             <section className="space-y-4">

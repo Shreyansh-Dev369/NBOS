@@ -14,10 +14,16 @@ interface TabItem {
 const AI_TABS: TabItem[] = [
   { label: "Business Assistant", href: "/app/ai", exact: true, permission: "ai.use" },
   { label: "Knowledge Base", href: "/app/ai/knowledge", permission: "ai.use" },
+  { label: "Agents & Tools", href: "/app/ai/agents", permission: "ai.use" },
   { label: "Action Approvals", href: "/app/ai/actions", permission: "ai.use" },
+  {
+    label: "Workflows",
+    href: "/app/ai/workflows",
+    permission: "ai.workflows.read",
+  },
   { label: "Usage & Quotas", href: "/app/ai/usage", permission: "ai.usage.read" },
   {
-    label: "Provider Status",
+    label: "Integrations & MCP",
     href: "/app/integrations",
     permission: "integrations.read",
   },

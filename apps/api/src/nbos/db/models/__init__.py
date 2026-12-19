@@ -38,14 +38,21 @@ from nbos.db.models.identity import (
 )
 from nbos.db.models.integrations_ai import (
     AIActionProposal,
+    AIAgentRun,
     AIConversation,
     AIExecutionRecord,
     AIKnowledgeChunk,
     AIKnowledgeCollection,
     AIKnowledgeSource,
+    AIKnowledgeVersion,
     AIMessage,
+    AIModelConfig,
     AITenantPolicy,
+    AIWorkflowDefinition,
+    AIWorkflowRun,
     IntegrationConfig,
+    MCPServerConfig,
+    MCPToolEntry,
 )
 from nbos.db.models.platform import (
     AuditEvent,
@@ -72,12 +79,19 @@ from nbos.db.models.tasks import (
 
 __all__ = [
     "AIActionProposal",
+    "AIAgentRun",
     "AIConversation",
     "AIExecutionRecord",
     "AIKnowledgeChunk",
     "AIKnowledgeCollection",
     "AIKnowledgeSource",
+    "AIKnowledgeVersion",
     "AIMessage",
+    "AIModelConfig",
+    "AIWorkflowDefinition",
+    "AIWorkflowRun",
+    "MCPServerConfig",
+    "MCPToolEntry",
     "AITenantPolicy",
     "AuditEvent",
     "Base",

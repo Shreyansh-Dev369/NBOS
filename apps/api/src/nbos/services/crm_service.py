@@ -79,6 +79,7 @@ from nbos.services.project_service import (
     list_projects,
 )
 from nbos.services.task_service import _to_task_read, create_task_internal
+from nbos.services.workflow_service import dispatch_workflow_event
 
 _DEFAULT_STAGES: tuple[tuple[str, str, int, bool, bool], ...] = (
     ("prospecting", "Prospecting", 1, False, False),
@@ -1004,6 +1005,21 @@ async def create_lead(
         ip_address=ip_address,
         metadata={"source": lead.source},
     )
+    await dispatch_workflow_event(
+        session,
+        organization_id=tenant.organization_id,
+        event_type="lead.created",
+        event_id=f"lead.created:{lead.id}",
+        payload={
+            "lead_id": str(lead.id),
+            "full_name": lead.full_name,
+            "company_name": lead.company_name,
+            "source": lead.source,
+            "status": lead.status,
+            "owner_user_id": str(lead.owner_user_id) if lead.owner_user_id else None,
+        },
+        tenant=tenant,
+    )
     await session.commit()
     loaded = (
         await session.execute(
@@ -1767,6 +1783,21 @@ async def update_deal(
         ip_address=ip_address,
         metadata={"status": deal.status},
     )
+    if deal.status == "won":
+        await dispatch_workflow_event(
+            session,
+            organization_id=tenant.organization_id,
+            event_type="deal.won",
+            event_id=f"deal.won:{deal.id}",
+            payload={
+                "deal_id": str(deal.id),
+                "title": deal.title,
+                "value_amount": str(deal.value_amount),
+                "currency": deal.currency,
+                "owner_user_id": str(deal.owner_user_id) if deal.owner_user_id else None,
+            },
+            tenant=tenant,
+        )
     await session.commit()
     return _to_deal_read(await _load_deal_row(session, deal.id))
 

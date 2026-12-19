@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
-from nbos.ai.providers.base import EmbeddingResponse, LLMResponse
-from nbos.ai.providers.http_client import post_json_with_retry
+from collections.abc import AsyncIterator
+
+from nbos.ai.providers.base import EmbeddingResponse, LLMResponse, LLMStreamChunk
+from nbos.ai.providers.http_client import post_json_with_retry, post_sse_json_stream
 from nbos.core.errors import AppError
 
 
@@ -59,6 +61,58 @@ class GeminiLLMProvider:
             output_tokens=out_tok,
             total_tokens=tot_tok,
             raw_usage=usage if isinstance(usage, dict) else None,
+        )
+
+    async def stream_generate(
+        self, *, system_prompt: str, user_prompt: str
+    ) -> AsyncIterator[LLMStreamChunk]:
+        url = (
+            f"https://generativelanguage.googleapis.com/v1beta/models/"
+            f"{self.model_name}:streamGenerateContent?alt=sse"
+        )
+        payload = {
+            "system_instruction": {"parts": [{"text": system_prompt}]},
+            "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
+            "generationConfig": {"temperature": 0.2},
+        }
+        chunks_text: list[str] = []
+        in_tok = 0
+        out_tok = 0
+        tot_tok = 0
+        finish = "stop"
+        async for data in post_sse_json_stream(
+            url=url,
+            headers={"x-goog-api-key": self._api_key},
+            payload=payload,
+            provider_label="Gemini",
+            timeout_seconds=self._timeout_seconds,
+        ):
+            candidates = data.get("candidates") or []
+            parts = candidates[0].get("content", {}).get("parts", []) if candidates else []
+            delta = "".join(str(part.get("text", "")) for part in parts)
+            if delta:
+                chunks_text.append(delta)
+                yield LLMStreamChunk(delta_text=delta)
+            usage = data.get("usageMetadata") or {}
+            if usage:
+                in_tok = int(usage.get("promptTokenCount") or in_tok)
+                out_tok = int(usage.get("candidatesTokenCount") or out_tok)
+                tot_tok = int(usage.get("totalTokenCount") or (in_tok + out_tok))
+            if candidates and candidates[0].get("finishReason"):
+                finish = str(candidates[0]["finishReason"]).lower()
+
+        yield LLMStreamChunk(
+            delta_text="",
+            done=True,
+            response=LLMResponse(
+                provider=self.provider_name,
+                model=self.model_name,
+                content="".join(chunks_text).strip(),
+                finish_reason=finish,
+                input_tokens=in_tok,
+                output_tokens=out_tok,
+                total_tokens=tot_tok,
+            ),
         )
 
 
