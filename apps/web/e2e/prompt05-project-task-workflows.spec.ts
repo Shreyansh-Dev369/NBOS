@@ -154,7 +154,7 @@ test.describe("Prompt 05 Project & Task Management Full-Stack E2E", () => {
     await page.getByRole("button", { name: /new milestone/i }).click();
     await page.getByLabel(/milestone title/i).fill("Horizon Go-Live Gate");
     await page.getByLabel(/target due date/i).fill("2026-12-28");
-    await page.getByRole("button", { name: /^save milestone$/i }).click();
+    await page.getByRole("button", { name: /^create milestone$/i }).click();
     await page.getByRole("tab", { name: /milestones/i }).click();
     await expect(page.getByText("Horizon Go-Live Gate")).toBeVisible();
 

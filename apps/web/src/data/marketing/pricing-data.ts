@@ -59,7 +59,7 @@ export const PRICING_PLANS: readonly PricingPlanTier[] = [
     includedModulesSummary: "Custom Modules + Dedicated Deployment",
     features: [
       "Dedicated PostgreSQL 16 + pgvector hosting options",
-      "Custom roles tailored across all 34 permission keys",
+      "Custom roles tailored across all 37 permission keys",
       "Tenant AI quota caps and provider-adapter configuration",
       "Guided architecture onboarding and Phase 4 integration planning",
     ],
@@ -103,7 +103,7 @@ export const PRICING_MATRIX_ROWS: readonly {
     enterprise: "Custom Quotas",
   },
   {
-    capability: "Custom Role Builder (34 Permissions)",
+    capability: "Custom Role Builder (37 Permissions)",
     foundation: "Included",
     unified: "Included",
     enterprise: "Included",
@@ -131,6 +131,6 @@ export const PRICING_FAQS: readonly { q: string; a: string }[] = [
   },
   {
     q: "Can we invite team members with restricted financial visibility?",
-    a: "Yes. Every organization includes system roles (Employee omits finance.read) alongside a custom role matrix across 34 granular permissions.",
+    a: "Yes. Every organization includes system roles (Employee omits finance.read) alongside a custom role matrix across 37 granular permissions.",
   },
 ];

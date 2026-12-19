@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { CheckCircle2, XCircle } from "lucide-react";
+import { ModuleAccessGuard } from "@/components/modules/module-shared";
 import { AISubNav } from "@/components/ai/ai-subnav";
 import { AppShell } from "@/components/shell/app-shell";
 import { Badge } from "@/components/ui/badge";
@@ -31,6 +32,19 @@ function actionStatusTone(
 }
 
 export default function AIActionsPage() {
+  return (
+    <ModuleAccessGuard
+      moduleCode="ai_assistant"
+      moduleName="AI Action Approvals"
+      permission="ai.use"
+      loadingLabel="Loading AI action approval queue..."
+    >
+      <AIActionsInner />
+    </ModuleAccessGuard>
+  );
+}
+
+function AIActionsInner() {
   const { activeMembership, hasPermission } = useAuth();
   const orgId = activeMembership?.organization_id;
   const canApprove = hasPermission("ai.approve");

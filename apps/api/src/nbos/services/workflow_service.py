@@ -34,6 +34,7 @@ from nbos.schemas.ai import (
     AIWorkflowTestRequest,
     AIWorkflowUpdate,
 )
+from nbos.services._helpers import ensure_active_org_member
 from nbos.services.audit_service import record_audit_event
 from nbos.services.notification_service import (
     create_notification_if_absent,
@@ -308,11 +309,26 @@ async def _execute_workflow_actions(
             if priority not in {"low", "medium", "high", "urgent"}:
                 priority = "medium"
             assignee_uid: uuid.UUID | None = None
-            raw_assignee = cfg.get("assignee_user_id") or payload.get("owner_user_id")
-            if raw_assignee:
+            raw_cfg_assignee = cfg.get("assignee_user_id")
+            if raw_cfg_assignee:
                 try:
-                    assignee_uid = uuid.UUID(str(raw_assignee))
-                except ValueError:
+                    candidate_uid = uuid.UUID(str(raw_cfg_assignee))
+                except ValueError as err:
+                    raise ValidationError(
+                        "Workflow task assignee_user_id must be a valid UUID."
+                    ) from err
+                await ensure_active_org_member(
+                    session, organization_id=organization_id, user_id=candidate_uid
+                )
+                assignee_uid = candidate_uid
+            elif payload.get("owner_user_id"):
+                try:
+                    candidate_uid = uuid.UUID(str(payload["owner_user_id"]))
+                    await ensure_active_org_member(
+                        session, organization_id=organization_id, user_id=candidate_uid
+                    )
+                    assignee_uid = candidate_uid
+                except (ValueError, ValidationError):
                     assignee_uid = None
             task = Task(
                 organization_id=organization_id,
@@ -350,17 +366,27 @@ async def _execute_workflow_actions(
                 raise ValidationError(
                     "assign_task workflow action requires task_id and assignee_user_id."
                 )
+            try:
+                task_uuid = uuid.UUID(str(t_id_raw))
+                assignee_uuid = uuid.UUID(str(u_id_raw))
+            except ValueError as err:
+                raise ValidationError(
+                    "assign_task workflow action requires valid UUIDs for task_id and assignee."
+                ) from err
+            await ensure_active_org_member(
+                session, organization_id=organization_id, user_id=assignee_uuid
+            )
             task_obj = (
                 await session.execute(
                     select(Task).where(
-                        Task.id == uuid.UUID(str(t_id_raw)),
+                        Task.id == task_uuid,
                         Task.organization_id == organization_id,
                     )
                 )
             ).scalar_one_or_none()
             if task_obj is None:
                 raise NotFoundError("Target task for workflow assign_task action not found.")
-            task_obj.assignee_user_id = uuid.UUID(str(u_id_raw))
+            task_obj.assignee_user_id = assignee_uuid
             await session.flush()
             results.append(
                 {"step": idx + 1, "action": "assign_task", "task_id": str(task_obj.id)}
@@ -496,6 +522,7 @@ async def _execute_workflow_actions(
                         workflow_run_id=run.id,
                     ),
                     ip_address="internal",
+                    commit=False,
                 )
                 results.append(
                     {

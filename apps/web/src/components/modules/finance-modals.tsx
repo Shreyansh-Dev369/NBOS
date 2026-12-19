@@ -21,6 +21,7 @@ import {
 } from "@/components/ui/form-field";
 import { useToast } from "@/components/ui/toast";
 import { formatMoney } from "@/components/modules/module-shared";
+import { formatLocalDateKey } from "@/components/dashboard/dashboard-utils";
 
 interface DraftLineItem {
   product_id: string;
@@ -109,12 +110,12 @@ export function InvoiceBuilderDialog({
     existingDraft?.customer_id ?? initialCustomerId ?? ""
   );
   const [issueDate, setIssueDate] = useState(
-    () => existingDraft?.issue_date ?? new Date().toISOString().slice(0, 10)
+    () => existingDraft?.issue_date ?? formatLocalDateKey(new Date())
   );
   const [dueDate, setDueDate] = useState(
     () =>
       existingDraft?.due_date ??
-      new Date(Date.now() + 30 * 86400_000).toISOString().slice(0, 10)
+      formatLocalDateKey(new Date(Date.now() + 30 * 86400_000))
   );
   const [paymentTerms, setPaymentTerms] = useState(
     existingDraft?.payment_terms ?? "Net 30"
@@ -519,7 +520,7 @@ export function CreateTransactionDialog({
   const [categoryId, setCategoryId] = useState("");
   const [customerId, setCustomerId] = useState("");
   const [amount, setAmount] = useState("0.00");
-  const [txDate, setTxDate] = useState(new Date().toISOString().slice(0, 10));
+  const [txDate, setTxDate] = useState(formatLocalDateKey(new Date()));
   const [description, setDescription] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);

@@ -62,7 +62,7 @@ export const SOLUTION_SCENARIOS: readonly SolutionScenario[] = [
     recommendedModules: ["crm", "erp-core", "finance", "projects", "tasks", "ai-intelligence"],
     optionalAddOns: [],
     configurationHighlights: [
-      "Tailor custom roles across 34 granular permissions when default roles no longer fit",
+      "Tailor custom roles across 37 granular permissions when default roles no longer fit",
       "Index company SOPs and delivery playbooks inside Knowledge collections",
       "Review AI-proposed follow-up tasks through explicit approval queues",
     ],

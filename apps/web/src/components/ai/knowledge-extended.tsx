@@ -89,11 +89,11 @@ export function KnowledgeExtendedPanel({
         const rows = Array.isArray(res) ? res : (res.items ?? []);
         setSyncOptions(rows.map((d) => ({ id: d.id, label: d.title })));
       } else if (nextType === "crm_lead" && isModuleEnabled("crm") && hasPermission("crm.read")) {
-        const res = await apiFetch<{ items?: { id: string; name: string }[] } | { id: string; name: string }[]>(
-          `/api/v1/organizations/${orgId}/crm/leads?limit=25`
-        );
+        const res = await apiFetch<
+          { items?: { id: string; full_name: string }[] } | { id: string; full_name: string }[]
+        >(`/api/v1/organizations/${orgId}/crm/leads?limit=25`);
         const rows = Array.isArray(res) ? res : (res.items ?? []);
-        setSyncOptions(rows.map((l) => ({ id: l.id, label: l.name })));
+        setSyncOptions(rows.map((l) => ({ id: l.id, label: l.full_name })));
       } else if (
         nextType === "erp_customer" &&
         isModuleEnabled("erp_core") &&

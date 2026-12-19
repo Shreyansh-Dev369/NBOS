@@ -38,6 +38,7 @@ class Settings(BaseSettings):
     cookie_secure: bool = False
     cookie_samesite: Literal["lax", "strict", "none"] = "lax"
     cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
+    trust_proxy_headers: bool = False
 
     rate_limit_enabled: bool = True
     rate_limit_login_per_minute: int = 10

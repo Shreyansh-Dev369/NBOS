@@ -18,6 +18,7 @@ export function DataTable<T>({
   emptyTitle = "No records found",
   emptyDescription = "No entries match the current view.",
   emptyAction,
+  ariaLabel,
 }: {
   columns: TableColumn<T>[];
   rows: T[];
@@ -28,6 +29,7 @@ export function DataTable<T>({
   emptyTitle?: string;
   emptyDescription?: string;
   emptyAction?: ReactNode;
+  ariaLabel?: string;
 }) {
   if (loading) return <LoadingState />;
   if (error) return <ErrorState message={error} onRetry={onRetry} />;
@@ -45,7 +47,10 @@ export function DataTable<T>({
     <div className="overflow-hidden rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] shadow-[var(--nbos-shadow-card)]">
       {/* Desktop tabular layout */}
       <div className="hidden overflow-x-auto md:block">
-        <table className="w-full border-collapse text-left text-sm">
+        <table
+          aria-label={ariaLabel}
+          className="w-full border-collapse text-left text-sm"
+        >
           <thead>
             <tr className="border-b border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-2)]/70">
               {columns.map((col) => (

@@ -24,7 +24,7 @@ const HOMEPAGE_FAQS = [
   },
   {
     q: "How does workspace access work?",
-    a: "NBOS separates access via tenant membership, system/custom roles spanning 34 permission keys, and object-level project roles (Lead, Contributor, Viewer). Server routes fail closed if a permission check fails.",
+    a: "NBOS separates access via tenant membership, system/custom roles spanning 37 permission keys, and object-level project roles (Lead, Contributor, Viewer). Server routes fail closed if a permission check fails.",
   },
   {
     q: "Does NBOS support AI?",

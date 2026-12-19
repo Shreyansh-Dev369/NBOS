@@ -163,6 +163,7 @@ async def global_workspace_search(
                 select(CRMLead)
                 .where(
                     CRMLead.organization_id == tenant.organization_id,
+                    CRMLead.is_archived.is_(False),
                     or_(
                         CRMLead.full_name.ilike(pattern, escape="\\"),
                         CRMLead.email.ilike(pattern, escape="\\"),

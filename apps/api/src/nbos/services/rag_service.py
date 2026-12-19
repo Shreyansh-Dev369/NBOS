@@ -10,7 +10,7 @@ import uuid
 from datetime import UTC, datetime
 
 import httpx
-from sqlalchemy import delete, func, or_, select
+from sqlalchemy import and_, case, delete, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
@@ -1068,6 +1068,16 @@ async def sync_business_record_to_knowledge(
     return _source_to_read(loaded)
 
 
+def _ensure_knowledge_source_access(
+    source: AIKnowledgeSource, tenant: TenantContext
+) -> None:
+    if source.required_permission not in tenant.permissions or (
+        source.collection is not None
+        and source.collection.required_permission not in tenant.permissions
+    ):
+        raise AuthorizationError("You do not have access to this knowledge document.")
+
+
 async def get_knowledge_source_detail(
     session: AsyncSession,
     *,
@@ -1090,11 +1100,7 @@ async def get_knowledge_source_detail(
     ).scalar_one_or_none()
     if source is None:
         raise NotFoundError("Knowledge document was not found.")
-    if source.required_permission not in tenant.permissions or (
-        source.collection is not None
-        and source.collection.required_permission not in tenant.permissions
-    ):
-        raise AuthorizationError("You do not have access to this knowledge document.")
+    _ensure_knowledge_source_access(source, tenant)
 
     base = _source_to_read(source)
     return AIKnowledgeSourceDetailRead(
@@ -1120,14 +1126,17 @@ async def delete_knowledge_source(
 ) -> None:
     source = (
         await session.execute(
-            select(AIKnowledgeSource).where(
+            select(AIKnowledgeSource)
+            .where(
                 AIKnowledgeSource.id == source_id,
                 AIKnowledgeSource.organization_id == tenant.organization_id,
             )
+            .options(selectinload(AIKnowledgeSource.collection))
         )
     ).scalar_one_or_none()
     if source is None:
         raise NotFoundError("Knowledge document was not found.")
+    _ensure_knowledge_source_access(source, tenant)
 
     await session.execute(
         delete(AIKnowledgeChunk).where(
@@ -1292,7 +1301,18 @@ async def search_rag_with_diagnostics(
     mode = "pgvector_hybrid" if bind.dialect.name == "postgresql" else "sqlite_hybrid"
 
     if bind.dialect.name == "postgresql":
-        distance_col = AIKnowledgeChunk.embedding.cosine_distance(query_vec).label("distance")
+        raw_distance = AIKnowledgeChunk.embedding.cosine_distance(query_vec)
+        # Guard mixed-dimension rows inside CASE so pgvector never compares mismatched dims.
+        distance_col = case(
+            (
+                and_(
+                    AIKnowledgeChunk.organization_id == tenant.organization_id,
+                    AIKnowledgeChunk.embedding_dim == dim,
+                ),
+                raw_distance,
+            ),
+            else_=None,
+        ).label("distance")
         fts_vec = func.to_tsvector("english", AIKnowledgeChunk.content)
         fts_query = func.plainto_tsquery("english", clean_query)
         fts_rank_col = func.ts_rank_cd(fts_vec, fts_query).label("fts_rank")
@@ -1309,7 +1329,7 @@ async def search_rag_with_diagnostics(
                 AIKnowledgeCollection,
                 AIKnowledgeSource.collection_id == AIKnowledgeCollection.id,
             )
-            .where(*filters, (1.0 - distance_col) >= threshold)
+            .where(*filters, distance_col.is_not(None), (1.0 - distance_col) >= threshold)
             .order_by(distance_col.asc())
             .limit(max(k * 3, 15))
         )

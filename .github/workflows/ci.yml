@@ -58,11 +58,18 @@ jobs:
         working-directory: apps/api
         run: mypy src
 
-      - name: Apply Alembic migrations on PostgreSQL + pgvector
+      - name: Apply Alembic migrations (upgrade -> downgrade -> upgrade) on PostgreSQL + pgvector
         working-directory: apps/api
-        run: alembic upgrade head
+        run: |
+          alembic upgrade head
+          alembic downgrade base
+          alembic upgrade head
 
-      - name: Run Pytest suite against real PostgreSQL
+      - name: Validate production environment guard
+        run: |
+          ENVIRONMENT=staging python scripts/validate_env.py
+
+      - name: Run Pytest suite against real PostgreSQL + pgvector
         working-directory: apps/api
         run: pytest -v
 
@@ -138,6 +145,8 @@ jobs:
       NEXT_PUBLIC_API_BASE_URL: http://127.0.0.1:8000
       LLM_PROVIDER: none
       EMBEDDING_PROVIDER: none
+      RATE_LIMIT_LOGIN_PER_MINUTE: "120"
+      RATE_LIMIT_API_PER_MINUTE: "2000"
       E2E_FULL_STACK: "1"
 
     steps:

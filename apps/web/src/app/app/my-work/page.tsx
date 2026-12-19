@@ -31,6 +31,7 @@ import type {
   TaskRead,
 } from "@/lib/types";
 import { AppShell } from "@/components/shell/app-shell";
+import { emitNotificationsChanged } from "@/components/shell/notification-popover";
 import {
   QuickCreateModal,
   WORKSPACE_MUTATED_EVENT,
@@ -60,6 +61,7 @@ export default function MyWorkPage() {
   const { notify } = useToast();
   const orgId = activeOrgId ?? "";
 
+  const canReadOrg = hasPermission("org.read");
   const canReadTasks = isModuleEnabled("tasks") && hasPermission("tasks.read");
   const canWriteTasks =
     isModuleEnabled("tasks") && hasPermission("tasks.write");
@@ -76,7 +78,6 @@ export default function MyWorkPage() {
     org: OrganizationRead | null;
     myTasks: TaskRead[];
     upcomingTasks: TaskRead[];
-    overdueTasks: TaskRead[];
     completedTasks: TaskRead[];
     projects: ProjectRead[];
     notifications: NotificationRead[];
@@ -86,43 +87,37 @@ export default function MyWorkPage() {
         org,
         myRes,
         upcomingRes,
-        overdueRes,
         completedRes,
         projectsRes,
         notifRes,
       ] = await Promise.all([
-        apiFetch<OrganizationRead>(`/api/v1/organizations/${orgId}`).catch(
-          () => null
-        ),
+        canReadOrg
+          ? apiFetch<OrganizationRead>(`/api/v1/organizations/${orgId}`)
+          : Promise.resolve(null),
         canReadTasks
           ? apiFetch<TaskListResponse>(
               `/api/v1/organizations/${orgId}/tasks?view=my&sort_by=due_at&sort_dir=asc&limit=50`
-            ).catch(() => null)
+            )
           : Promise.resolve(null),
         canReadTasks && user?.id
           ? apiFetch<TaskListResponse>(
               `/api/v1/organizations/${orgId}/tasks?view=upcoming&assignee_id=${user.id}&sort_by=due_at&sort_dir=asc&limit=50`
-            ).catch(() => null)
-          : Promise.resolve(null),
-        canReadTasks
-          ? apiFetch<TaskListResponse>(
-              `/api/v1/organizations/${orgId}/tasks?view=overdue&sort_by=due_at&sort_dir=asc&limit=50`
-            ).catch(() => null)
+            )
           : Promise.resolve(null),
         canReadTasks && user?.id
           ? apiFetch<TaskListResponse>(
               `/api/v1/organizations/${orgId}/tasks?view=completed&assignee_id=${user.id}&sort_by=updated_at&sort_dir=desc&limit=25`
-            ).catch(() => null)
+            )
           : Promise.resolve(null),
         canReadProjects
           ? apiFetch<PaginatedResponse<ProjectRead>>(
               `/api/v1/organizations/${orgId}/projects?my_only=true&limit=20`
-            ).catch(() => null)
+            )
           : Promise.resolve(null),
         canReadNotifs
           ? apiFetch<NotificationRead[]>(
               `/api/v1/organizations/${orgId}/notifications`
-            ).catch(() => [])
+            )
           : Promise.resolve([]),
       ]);
 
@@ -130,7 +125,6 @@ export default function MyWorkPage() {
         org,
         myTasks: myRes?.items ?? [],
         upcomingTasks: upcomingRes?.items ?? [],
-        overdueTasks: overdueRes?.items ?? [],
         completedTasks: completedRes?.items ?? [],
         projects: projectsRes?.items ?? [],
         notifications: notifRes ?? [],
@@ -140,14 +134,14 @@ export default function MyWorkPage() {
       org: null,
       myTasks: [],
       upcomingTasks: [],
-      overdueTasks: [],
       completedTasks: [],
       projects: [],
       notifications: [],
     },
-    Boolean(orgId),
+    Boolean(orgId) && (canReadTasks || canReadProjects || canReadNotifs),
     [
       orgId,
+      canReadOrg,
       canReadTasks,
       canReadProjects,
       canReadNotifs,
@@ -236,9 +230,14 @@ export default function MyWorkPage() {
         `/api/v1/organizations/${orgId}/notifications/${notificationId}/read`,
         { method: "POST" }
       );
+      emitNotificationsChanged();
       reload();
-    } catch {
-      // Ignore transient error
+    } catch (err) {
+      notify({
+        title: "Could not mark notification read",
+        description: err instanceof ApiClientError ? err.message : undefined,
+        tone: "danger",
+      });
     }
   };
 
@@ -351,6 +350,17 @@ export default function MyWorkPage() {
       }
     >
       <div className="space-y-6">
+        {!canReadTasks && !canReadProjects && !canReadNotifs ? (
+          <EmptyState
+            title="No My Work modules available"
+            description="Your organization role does not currently grant read access to Tasks, Projects, or Notifications."
+          />
+        ) : loading ? (
+          <LoadingState label="Loading your personal queue..." />
+        ) : error ? (
+          <ErrorState message={error} onRetry={reload} />
+        ) : (
+        <>
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-5">
           <TintedMetricCard
             label="My Open Tasks"
@@ -565,6 +575,8 @@ export default function MyWorkPage() {
                 </ul>
               ))}
           </PagePanel>
+        )}
+        </>
         )}
       </div>
 

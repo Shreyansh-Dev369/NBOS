@@ -79,6 +79,9 @@ interface ERPWorkspacePayload {
   sales: PaginatedResponse<ERPSaleRead>;
   purchases: PaginatedResponse<ERPPurchaseRead>;
   departments: ERPDepartmentRead[];
+  lookupCustomers: ERPCustomerRead[];
+  lookupProducts: ERPProductRead[];
+  lookupVendors: ERPVendorRead[];
 }
 
 export default function ERPPage() {
@@ -190,6 +193,9 @@ function ERPWorkspaceInner() {
           sales,
           purchases,
           departments,
+          lookupCustomersRes,
+          lookupProductsRes,
+          lookupVendorsRes,
         ] = await Promise.all([
           apiFetch<OrganizationRead>(`/api/v1/organizations/${orgId}`).catch(
             () => null
@@ -217,6 +223,15 @@ function ERPWorkspaceInner() {
           apiFetch<ERPDepartmentRead[]>(
             `/api/v1/organizations/${orgId}/erp/departments`
           ),
+          apiFetch<PaginatedResponse<ERPCustomerRead>>(
+            `/api/v1/organizations/${orgId}/erp/customers?limit=100`
+          ).catch(() => EMPTY_PAGE),
+          apiFetch<PaginatedResponse<ERPProductRead>>(
+            `/api/v1/organizations/${orgId}/erp/products?limit=100`
+          ).catch(() => EMPTY_PAGE),
+          apiFetch<PaginatedResponse<ERPVendorRead>>(
+            `/api/v1/organizations/${orgId}/erp/vendors?limit=100`
+          ).catch(() => EMPTY_PAGE),
         ]);
 
         return {
@@ -228,6 +243,9 @@ function ERPWorkspaceInner() {
           sales,
           purchases,
           departments,
+          lookupCustomers: lookupCustomersRes.items,
+          lookupProducts: lookupProductsRes.items,
+          lookupVendors: lookupVendorsRes.items,
         };
       },
       {
@@ -239,6 +257,9 @@ function ERPWorkspaceInner() {
         sales: EMPTY_PAGE,
         purchases: EMPTY_PAGE,
         departments: [],
+        lookupCustomers: [],
+        lookupProducts: [],
+        lookupVendors: [],
       },
       Boolean(orgId),
       [
@@ -1287,16 +1308,16 @@ function ERPWorkspaceInner() {
       <CreateSaleDialog
         open={saleModalOpen}
         orgId={orgId}
-        customers={data.customers.items}
-        products={data.products.items}
+        customers={data.lookupCustomers}
+        products={data.lookupProducts}
         onClose={() => setSaleModalOpen(false)}
         onCreated={reload}
       />
       <CreatePurchaseDialog
         open={purchaseModalOpen}
         orgId={orgId}
-        vendors={data.vendors.items}
-        products={data.products.items}
+        vendors={data.lookupVendors}
+        products={data.lookupProducts}
         onClose={() => setPurchaseModalOpen(false)}
         onCreated={reload}
       />

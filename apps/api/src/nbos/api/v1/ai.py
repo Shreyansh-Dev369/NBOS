@@ -580,7 +580,7 @@ async def get_ai_usage_endpoint(
 async def update_ai_policy_endpoint(
     payload: AITenantPolicyUpdate,
     request: Request,
-    tenant: TenantContext = Depends(require_permission("ai.approve")),
+    tenant: TenantContext = Depends(require_permission("ai.manage")),
     session: AsyncSession = Depends(get_db_session),
 ) -> AITenantPolicyRead:
     return await update_tenant_ai_policy(
@@ -607,7 +607,7 @@ async def list_models_endpoint(
 async def upsert_model_endpoint(
     payload: AIModelConfigUpsert,
     request: Request,
-    tenant: TenantContext = Depends(require_permission("ai.use")),
+    tenant: TenantContext = Depends(require_permission("ai.manage")),
     session: AsyncSession = Depends(get_db_session),
     settings: Settings = Depends(get_settings),
 ) -> AIModelConfigRead:

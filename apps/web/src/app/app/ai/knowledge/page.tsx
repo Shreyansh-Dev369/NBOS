@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { FolderPlus, RefreshCw, Search, Trash2, Upload } from "lucide-react";
+import { ModuleAccessGuard } from "@/components/modules/module-shared";
 import { AISubNav } from "@/components/ai/ai-subnav";
 import { AppShell } from "@/components/shell/app-shell";
 import { Badge } from "@/components/ui/badge";
@@ -57,6 +58,19 @@ function statusBadgeTone(
 }
 
 export default function AIKnowledgePage() {
+  return (
+    <ModuleAccessGuard
+      moduleCode="ai_assistant"
+      moduleName="AI Knowledge Base"
+      permission="ai.use"
+      loadingLabel="Loading knowledge collections and documents..."
+    >
+      <AIKnowledgeInner />
+    </ModuleAccessGuard>
+  );
+}
+
+function AIKnowledgeInner() {
   const { activeMembership, hasPermission } = useAuth();
   const orgId = activeMembership?.organization_id;
   const canWrite = hasPermission("ai.knowledge.write");
@@ -206,7 +220,7 @@ export default function AIKnowledgePage() {
 
   const handleSearch = async (e: FormEvent) => {
     e.preventDefault();
-    if (!orgId || !searchQuery.trim()) return;
+    if (!orgId || searchQuery.trim().length < 2) return;
     setBusy(true);
     setMutationError(null);
     try {
@@ -532,6 +546,7 @@ export default function AIKnowledgePage() {
                 <FormField label="Search Query" htmlFor="rag-q">
                   <Input
                     id="rag-q"
+                    minLength={2}
                     value={searchQuery}
                     onChange={(e) => setSearchQuery(e.target.value)}
                     placeholder="What is the SLA response time?"
@@ -542,7 +557,7 @@ export default function AIKnowledgePage() {
                   type="submit"
                   variant="secondary"
                   loading={busy}
-                  disabled={!searchQuery.trim()}
+                  disabled={searchQuery.trim().length < 2}
                 >
                   <Search className="h-3.5 w-3.5" />
                   Test pgvector retrieval

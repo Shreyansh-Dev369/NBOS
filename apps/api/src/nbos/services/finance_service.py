@@ -48,7 +48,7 @@ from nbos.schemas.finance import (
     FinanceTransactionRead,
     FinanceTransactionUpdate,
 )
-from nbos.services._helpers import escape_like, money, qty
+from nbos.services._helpers import escape_like, money, org_today, qty
 from nbos.services.audit_service import record_audit_event
 from nbos.services.notification_service import notify_users_with_permission
 from nbos.services.workflow_service import dispatch_workflow_event
@@ -401,8 +401,8 @@ def _is_invoice_overdue(inv: FinanceInvoice, today: date) -> bool:
     )
 
 
-def _to_invoice_read(inv: FinanceInvoice) -> FinanceInvoiceRead:
-    today = date.today()
+def _to_invoice_read(inv: FinanceInvoice, *, today: date | None = None) -> FinanceInvoiceRead:
+    as_of = today or date.today()
     return FinanceInvoiceRead(
         id=inv.id,
         organization_id=inv.organization_id,
@@ -415,7 +415,7 @@ def _to_invoice_read(inv: FinanceInvoice) -> FinanceInvoiceRead:
         currency=inv.currency,
         status=inv.status,
         payment_terms=inv.payment_terms,
-        is_overdue=_is_invoice_overdue(inv, today),
+        is_overdue=_is_invoice_overdue(inv, as_of),
         subtotal_amount=inv.subtotal_amount,
         discount_amount=inv.discount_amount,
         tax_amount=inv.tax_amount,
@@ -525,8 +525,8 @@ async def list_invoices(
         filters.append(FinanceInvoice.status == status)
     if customer_id is not None:
         filters.append(FinanceInvoice.customer_id == customer_id)
+    today = org_today(tenant.organization_timezone)
     if overdue_only:
-        today = date.today()
         filters.extend(
             [
                 FinanceInvoice.status.notin_(["paid", "void", "draft"]),
@@ -555,7 +555,7 @@ async def list_invoices(
             .offset(offset)
         )
     ).scalars().all()
-    return [_to_invoice_read(r) for r in rows], total
+    return [_to_invoice_read(r, today=today) for r in rows], total
 
 
 async def create_invoice(
@@ -588,34 +588,49 @@ async def create_invoice(
         items=payload.items,
         discount_amount=payload.discount_amount,
     )
-    inv_number = await _next_invoice_number(
-        session, organization_id=tenant.organization_id
-    )
     now_utc = datetime.now(UTC)
-
-    invoice = FinanceInvoice(
-        organization_id=tenant.organization_id,
-        invoice_number=inv_number,
-        customer_id=customer.id,
-        erp_sale_id=payload.erp_sale_id,
-        issue_date=payload.issue_date,
-        due_date=payload.due_date,
-        currency=payload.currency.upper(),
-        status=payload.status,
-        payment_terms=payload.payment_terms.strip() or "Net 30",
-        subtotal_amount=subtotal,
-        discount_amount=discount,
-        tax_amount=total_tax,
-        total_amount=total_amount,
-        amount_paid=Decimal("0.00"),
-        balance_due=total_amount,
-        notes=payload.notes.strip(),
-        sent_at=now_utc if payload.status == "issued" else None,
-        sent_by_user_id=tenant.user_id if payload.status == "issued" else None,
-        created_by_user_id=tenant.user_id,
-    )
-    session.add(invoice)
-    await session.flush()
+    inv_number = ""
+    invoice: FinanceInvoice | None = None
+    for attempt in range(3):
+        inv_number = await _next_invoice_number(
+            session, organization_id=tenant.organization_id
+        )
+        candidate = FinanceInvoice(
+            organization_id=tenant.organization_id,
+            invoice_number=inv_number,
+            customer_id=customer.id,
+            erp_sale_id=payload.erp_sale_id,
+            issue_date=payload.issue_date,
+            due_date=payload.due_date,
+            currency=payload.currency.upper(),
+            status=payload.status,
+            payment_terms=payload.payment_terms.strip() or "Net 30",
+            subtotal_amount=subtotal,
+            discount_amount=discount,
+            tax_amount=total_tax,
+            total_amount=total_amount,
+            amount_paid=Decimal("0.00"),
+            balance_due=total_amount,
+            notes=payload.notes.strip(),
+            sent_at=now_utc if payload.status == "issued" else None,
+            sent_by_user_id=tenant.user_id if payload.status == "issued" else None,
+            created_by_user_id=tenant.user_id,
+        )
+        try:
+            async with session.begin_nested():
+                session.add(candidate)
+                await session.flush()
+            invoice = candidate
+            break
+        except IntegrityError as exc:
+            msg = str(exc).lower()
+            if attempt < 2 and (
+                "uq_finance_inv_org_num" in msg or "invoice_number" in msg
+            ):
+                continue
+            raise
+    if invoice is None:  # pragma: no cover - guarded by re-raise above
+        raise ConflictError("Could not allocate a unique invoice number; retry request.")
 
     for line in computed_items:
         line.invoice_id = invoice.id
@@ -632,7 +647,10 @@ async def create_invoice(
             body=f"{customer.name} · {invoice.currency} {invoice.total_amount}",
             action_url=f"/app/finance/invoices/{invoice.id}",
         )
-        if invoice.due_date < date.today() and invoice.balance_due > Decimal("0.00"):
+        if (
+            invoice.due_date < org_today(tenant.organization_timezone)
+            and invoice.balance_due > Decimal("0.00")
+        ):
             await notify_users_with_permission(
                 session,
                 organization_id=tenant.organization_id,
@@ -826,7 +844,7 @@ async def get_invoice_detail(
     if inv is None:
         raise NotFoundError("Invoice was not found.")
 
-    base = _to_invoice_read(inv)
+    base = _to_invoice_read(inv, today=org_today(tenant.organization_timezone))
     return FinanceInvoiceDetailRead(
         **base.model_dump(),
         items=[
@@ -1141,7 +1159,7 @@ async def sync_overdue_invoice_notifications(
     session: AsyncSession, *, tenant: TenantContext
 ) -> int:
     """Create deduplicated in-app alerts for overdue unpaid invoices."""
-    today = date.today()
+    today = org_today(tenant.organization_timezone)
     rows = (
         await session.execute(
             select(FinanceInvoice)
@@ -1192,7 +1210,7 @@ async def sync_overdue_invoice_notifications(
 async def get_receivables_report(
     session: AsyncSession, *, tenant: TenantContext
 ) -> FinanceReceivablesReportRead:
-    today = date.today()
+    today = org_today(tenant.organization_timezone)
     invs = (
         await session.execute(
             select(FinanceInvoice)
@@ -1286,7 +1304,7 @@ async def get_receivables_report(
         overdue_invoices_count=len(overdue_invs),
         status_counts=status_counts,
         aging_buckets=aging_buckets,
-        overdue_invoices=[_to_invoice_read(r) for r in overdue_invs],
+        overdue_invoices=[_to_invoice_read(r, today=today) for r in overdue_invs],
         customer_balances=customer_balances,
     )
 
@@ -1356,7 +1374,7 @@ async def get_finance_summary(
         )
     ).all()
 
-    today = date.today()
+    today = org_today(tenant.organization_timezone)
     active_invs = [i for i in invs if i.status not in {"draft", "void"}]
     total_invoiced = money(sum((i.total_amount for i in active_invs), Decimal("0.00")))
     cash_received = money(sum((i.amount_paid for i in active_invs), Decimal("0.00")))

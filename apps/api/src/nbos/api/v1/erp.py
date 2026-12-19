@@ -44,6 +44,7 @@ from nbos.schemas.finance import (
     FinanceInvoiceDetailRead,
     FinanceInvoiceItemCreate,
 )
+from nbos.services._helpers import org_today
 from nbos.services.erp_service import (
     adjust_product_stock,
     can_view_product_cost,
@@ -452,7 +453,7 @@ async def create_invoice_from_sale_endpoint(
         raise ConflictError("This sale has already been invoiced.")
 
     desc = sale.product_name or f"ERP Sale {sale.reference_number}"
-    today = date.today()
+    today = org_today(tenant.organization_timezone)
     return await create_invoice(
         session,
         tenant=tenant,

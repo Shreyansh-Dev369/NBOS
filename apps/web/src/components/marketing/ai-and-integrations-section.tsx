@@ -72,8 +72,9 @@ const INTEGRATIONS_PLANNED = [
     status: "Planned (Phase 4)",
   },
   {
-    name: "External MCP Connectors",
-    detail: "Scoped Model Context Protocol bridges to external ERP/accounting systems.",
+    name: "Pre-Built Third-Party SaaS Connectors",
+    detail:
+      "Turnkey OAuth SaaS integrations beyond admin-configured SSRF-guarded HTTP MCP servers.",
     status: "Planned (Phase 4)",
   },
 ] as const;
@@ -97,7 +98,7 @@ const SECURITY_FACTS = [
   {
     title: "Permission-Gated & Audited",
     detail:
-      "Fail-closed dependencies verify 34 RBAC keys on the backend and write immutable records for role edits and access denials.",
+      "Fail-closed dependencies verify 37 RBAC keys on the backend and write immutable records for role edits and access denials.",
   },
 ] as const;
 
@@ -235,7 +236,7 @@ export function AiAndIntegrationsSection() {
                     </li>
                     <li className="flex items-start gap-2">
                       <Clock className="mt-0.5 h-3.5 w-3.5 shrink-0 text-[var(--nbos-ink-muted)]" />
-                      <span>Multi-step unattended external MCP execution</span>
+                      <span>Turnkey OAuth external SaaS MCP app bundles</span>
                     </li>
                   </ul>
                 </div>

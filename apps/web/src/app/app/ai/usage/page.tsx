@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { ModuleAccessGuard } from "@/components/modules/module-shared";
 import { AISubNav } from "@/components/ai/ai-subnav";
 import { AppShell } from "@/components/shell/app-shell";
 import { Badge } from "@/components/ui/badge";
@@ -30,11 +31,23 @@ interface UsageBundle {
 const INITIAL_USAGE: UsageBundle = { summary: null, executions: [], models: [] };
 
 export default function AIUsagePage() {
+  return (
+    <ModuleAccessGuard
+      moduleCode="ai_assistant"
+      moduleName="AI Usage & Policies"
+      permission="ai.usage.read"
+      loadingLabel="Loading AI telemetry and quota policy..."
+    >
+      <AIUsageInner />
+    </ModuleAccessGuard>
+  );
+}
+
+function AIUsageInner() {
   const { activeMembership, hasPermission } = useAuth();
   const orgId = activeMembership?.organization_id;
-  const canSetPolicy = hasPermission("ai.approve");
-  const canManageModels =
-    hasPermission("ai.manage") || hasPermission("ai.approve");
+  const canSetPolicy = hasPermission("ai.manage");
+  const canManageModels = hasPermission("ai.manage");
 
   const [days, setDays] = useState(30);
   const [dailyLimit, setDailyLimit] = useState("");

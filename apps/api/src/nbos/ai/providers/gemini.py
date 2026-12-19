@@ -4,9 +4,19 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 
-from nbos.ai.providers.base import EmbeddingResponse, LLMResponse, LLMStreamChunk
+from nbos.ai.providers.base import (
+    EmbeddingResponse,
+    LLMResponse,
+    LLMStreamChunk,
+    validate_model_identifier,
+)
 from nbos.ai.providers.http_client import post_json_with_retry, post_sse_json_stream
 from nbos.core.errors import AppError
+
+
+def _gemini_endpoint(model_name: str, action: str) -> str:
+    safe_model = validate_model_identifier(model_name)
+    return f"https://generativelanguage.googleapis.com/v1beta/models/{safe_model}:{action}"
 
 
 class GeminiLLMProvider:
@@ -21,15 +31,12 @@ class GeminiLLMProvider:
         max_retries: int = 2,
     ) -> None:
         self._api_key = api_key
-        self.model_name = model
+        self.model_name = validate_model_identifier(model)
         self._timeout_seconds = timeout_seconds
         self._max_retries = max_retries
 
     async def generate(self, *, system_prompt: str, user_prompt: str) -> LLMResponse:
-        url = (
-            f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{self.model_name}:generateContent"
-        )
+        url = _gemini_endpoint(self.model_name, "generateContent")
         payload = {
             "system_instruction": {"parts": [{"text": system_prompt}]},
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
@@ -66,10 +73,7 @@ class GeminiLLMProvider:
     async def stream_generate(
         self, *, system_prompt: str, user_prompt: str
     ) -> AsyncIterator[LLMStreamChunk]:
-        url = (
-            f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{self.model_name}:streamGenerateContent?alt=sse"
-        )
+        url = _gemini_endpoint(self.model_name, "streamGenerateContent?alt=sse")
         payload = {
             "system_instruction": {"parts": [{"text": system_prompt}]},
             "contents": [{"role": "user", "parts": [{"text": user_prompt}]}],
@@ -128,7 +132,7 @@ class GeminiEmbeddingProvider:
         max_retries: int = 2,
     ) -> None:
         self._api_key = api_key
-        self.model_name = model
+        self.model_name = validate_model_identifier(model)
         self._timeout_seconds = timeout_seconds
         self._max_retries = max_retries
 
@@ -138,10 +142,7 @@ class GeminiEmbeddingProvider:
                 provider=self.provider_name, model=self.model_name, vectors=[], dimension=0
             )
         vectors: list[list[float]] = []
-        url = (
-            f"https://generativelanguage.googleapis.com/v1beta/models/"
-            f"{self.model_name}:embedContent"
-        )
+        url = _gemini_endpoint(self.model_name, "embedContent")
         for item in texts:
             data = await post_json_with_retry(
                 url=url,

@@ -116,12 +116,27 @@ async def change_user_password(
     current_password: str,
     new_password: str,
     active_organization_id: uuid.UUID | None,
+    current_session_id: uuid.UUID | None = None,
     ip_address: str,
 ) -> None:
     if not verify_password(current_password, user.password_hash):
         raise AuthenticationError("Current password is incorrect.")
     validate_password_strength(new_password)
     user.password_hash = hash_password(new_password)
+
+    # Revoke any other active refresh sessions on credential rotation
+    other_stmt = select(UserSession).where(
+        UserSession.user_id == user.id,
+        UserSession.revoked_at.is_(None),
+    )
+    if current_session_id is not None:
+        other_stmt = other_stmt.where(UserSession.id != current_session_id)
+    now = datetime.now(UTC)
+    revoked_count = 0
+    for s in (await session.execute(other_stmt)).scalars().all():
+        s.revoked_at = now
+        revoked_count += 1
+
     await record_audit_event(
         session,
         action="auth.password.change",
@@ -130,6 +145,7 @@ async def change_user_password(
         organization_id=active_organization_id,
         actor_user_id=user.id,
         ip_address=ip_address,
+        metadata={"revoked_other_sessions": revoked_count},
     )
     await session.commit()
 

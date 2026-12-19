@@ -16,10 +16,26 @@ import { ErrorState, LoadingState } from "@/components/ui/state-view";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useAsyncResource } from "@/lib/use-async-resource";
-import { formatDisplayDateTime } from "@/components/modules/module-shared";
+import {
+  ModuleAccessGuard,
+  formatDisplayDateTime,
+} from "@/components/modules/module-shared";
 import type { AIKnowledgeSourceDetailRead } from "@/lib/types";
 
 export default function KnowledgeDocumentDetailPage() {
+  return (
+    <ModuleAccessGuard
+      moduleCode="ai_assistant"
+      moduleName="Knowledge Document"
+      permission="ai.use"
+      loadingLabel="Loading knowledge document details..."
+    >
+      <KnowledgeDocumentDetailInner />
+    </ModuleAccessGuard>
+  );
+}
+
+function KnowledgeDocumentDetailInner() {
   const params = useParams<{ sourceId: string }>();
   const router = useRouter();
   const sourceId = params.sourceId;
@@ -239,7 +255,7 @@ export default function KnowledgeDocumentDetailPage() {
                     </div>
                     <span className="nbos-mono text-[11px] text-[var(--nbos-ink-muted)]">
                       {ver.chunk_count} chunks · {ver.embedding_model || "-"} (
-                      {ver.embedding_dim ?? "-"}d) ·{" "}
+                      {ver.embedding_dim ? `${ver.embedding_dim}d` : "unembedded"}) ·{" "}
                       {formatDisplayDateTime(ver.created_at)}
                     </span>
                   </div>

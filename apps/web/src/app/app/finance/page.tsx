@@ -124,15 +124,20 @@ function FinanceWorkspaceInner() {
   const [exportingCsv, setExportingCsv] = useState(false);
   const [syncingOverdue, setSyncingOverdue] = useState(false);
 
-  // Check optional deep-link query param `?createInvoiceFor=<customerId>` safely
+  // Check optional deep-link query params `?createInvoiceFor=<customerId>` or `?create=invoice` safely
   useEffect(() => {
     if (typeof window === "undefined") return;
-    const customerParam = new URLSearchParams(window.location.search).get(
-      "createInvoiceFor"
-    );
+    const params = new URLSearchParams(window.location.search);
+    const customerParam = params.get("createInvoiceFor");
+    const createParam = params.get("create");
     if (customerParam && canWrite) {
       queueMicrotask(() => {
         setPrefillCustomerId(customerParam);
+        setInvoiceModalOpen(true);
+      });
+    } else if (createParam === "invoice" && canWrite) {
+      queueMicrotask(() => {
+        setPrefillCustomerId("");
         setInvoiceModalOpen(true);
       });
     }

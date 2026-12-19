@@ -9,7 +9,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 
-from nbos.core.errors import ConflictError, NotFoundError, ValidationError
+from nbos.core.errors import AuthorizationError, ConflictError, NotFoundError, ValidationError
 from nbos.core.security import generate_opaque_token, hash_opaque_token
 from nbos.db.models import (
     IntegrationConfig,
@@ -265,6 +265,20 @@ async def list_members(session: AsyncSession, *, tenant: TenantContext) -> list[
     return list((await session.execute(stmt)).scalars().all())
 
 
+def _ensure_role_assignable(tenant: TenantContext, role: Role, *, verb: str) -> None:
+    """Prevent non-owners from assigning owner role or permissions beyond their own grant."""
+    if tenant.role_slug == "owner":
+        return
+    if role.slug == "owner":
+        raise AuthorizationError(f"Only an Organization Owner can {verb} the Owner role.")
+    role_perms = {rp.permission.code for rp in role.role_permissions if rp.permission}
+    escalated = sorted(role_perms - set(tenant.permissions))
+    if escalated:
+        raise AuthorizationError(
+            f"Cannot {verb} a role granting permissions you do not hold: {', '.join(escalated)}"
+        )
+
+
 async def update_member(
     session: AsyncSession,
     *,
@@ -285,18 +299,26 @@ async def update_member(
     if membership is None:
         raise NotFoundError("Member was not found in this organization.")
 
+    if membership.role.slug == "owner" and tenant.role_slug != "owner":
+        raise AuthorizationError(
+            "Only an Organization Owner can modify an Owner membership."
+        )
+
     new_role: Role | None = None
     if payload.role_id is not None:
         new_role = (
             await session.execute(
-                select(Role).where(
+                select(Role)
+                .where(
                     Role.id == payload.role_id,
                     Role.organization_id == tenant.organization_id,
                 )
+                .options(selectinload(Role.role_permissions).selectinload(RolePermission.permission))
             )
         ).scalar_one_or_none()
         if new_role is None:
             raise ValidationError("Target role does not belong to this organization.")
+        _ensure_role_assignable(tenant, new_role, verb="assign")
 
     # Guard against removing or suspending the final active owner
     if membership.role.slug == "owner" and (
@@ -363,6 +385,13 @@ async def create_custom_role(
     invalid = [p for p in payload.permissions if p not in VALID_PERMISSION_CODES]
     if invalid:
         raise ValidationError(f"Unknown permission code(s): {', '.join(invalid)}")
+    if tenant.role_slug != "owner":
+        escalated = sorted(set(payload.permissions) - set(tenant.permissions))
+        if escalated:
+            raise AuthorizationError(
+                "Cannot create a role with permissions you do not hold: "
+                + ", ".join(escalated)
+            )
 
     existing = (
         await session.execute(
@@ -418,14 +447,17 @@ async def create_invitation(
     normalized_email = payload.email.strip().lower()
     role = (
         await session.execute(
-            select(Role).where(
+            select(Role)
+            .where(
                 Role.id == payload.role_id,
                 Role.organization_id == tenant.organization_id,
             )
+            .options(selectinload(Role.role_permissions).selectinload(RolePermission.permission))
         )
     ).scalar_one_or_none()
     if role is None:
         raise ValidationError("Selected role does not belong to this organization.")
+    _ensure_role_assignable(tenant, role, verb="invite with")
 
     existing_member = (
         await session.execute(

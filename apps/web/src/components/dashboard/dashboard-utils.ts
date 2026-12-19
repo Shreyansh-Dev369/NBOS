@@ -72,27 +72,33 @@ export function getTimeGreeting(fullName: string): string {
 
 export type DatePresetKey = "all" | "30d" | "month" | "qtd";
 
+export function formatLocalDateKey(d: Date): string {
+  const year = d.getFullYear();
+  const month = String(d.getMonth() + 1).padStart(2, "0");
+  const day = String(d.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
+
 export function computeDatePreset(preset: DatePresetKey): {
   dateFrom: string;
   dateTo: string;
 } {
   if (preset === "all") return { dateFrom: "", dateTo: "" };
   const now = new Date();
-  const to = now.toISOString().slice(0, 10);
+  const to = formatLocalDateKey(now);
 
   if (preset === "30d") {
-    const start = new Date(now);
-    start.setDate(start.getDate() - 30);
-    return { dateFrom: start.toISOString().slice(0, 10), dateTo: to };
+    const start = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 30);
+    return { dateFrom: formatLocalDateKey(start), dateTo: to };
   }
   if (preset === "month") {
     const start = new Date(now.getFullYear(), now.getMonth(), 1);
-    return { dateFrom: start.toISOString().slice(0, 10), dateTo: to };
+    return { dateFrom: formatLocalDateKey(start), dateTo: to };
   }
   // QTD
   const qMonth = Math.floor(now.getMonth() / 3) * 3;
   const start = new Date(now.getFullYear(), qMonth, 1);
-  return { dateFrom: start.toISOString().slice(0, 10), dateTo: to };
+  return { dateFrom: formatLocalDateKey(start), dateTo: to };
 }
 
 export function hasAnyDashboardMetrics(summary: DashboardSummaryRead | null): boolean {

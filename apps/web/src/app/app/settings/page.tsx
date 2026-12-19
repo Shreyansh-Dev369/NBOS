@@ -15,6 +15,7 @@ import { AppShell } from "@/components/shell/app-shell";
 import { Avatar } from "@/components/ui/avatar";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
+import { ConfirmationDialog } from "@/components/ui/confirmation-dialog";
 import { FormField, Input, Select } from "@/components/ui/form-field";
 import { PagePanel } from "@/components/ui/page-panel";
 import { SectionTabs } from "@/components/ui/section-tabs";
@@ -110,6 +111,7 @@ export default function SettingsPage() {
   const [orgMutationError, setOrgMutationError] = useState<string | null>(null);
 
   // Personal profile & preferences state
+  const [confirmDisableMod, setConfirmDisableMod] = useState<ModuleRead | null>(null);
   const [savingProfile, setSavingProfile] = useState(false);
   const [profileMsg, setProfileMsg] = useState<string | null>(null);
   const [profileError, setProfileError] = useState<string | null>(null);
@@ -180,8 +182,15 @@ export default function SettingsPage() {
     void apiFetch("/api/v1/auth/me", {
       method: "PATCH",
       body: JSON.stringify({ preferences: patch }),
-    }).catch(() => {
-      // Local storage already persisted synchronously
+    }).catch((err) => {
+      notify({
+        title: "Preference sync failed",
+        description:
+          err instanceof ApiClientError
+            ? err.message
+            : "Saved in browser storage, but server persistence failed.",
+        tone: "danger",
+      });
     });
   };
 
@@ -233,7 +242,7 @@ export default function SettingsPage() {
     }
   };
 
-  const toggleModule = async (mod: ModuleRead) => {
+  const executeToggleModule = async (mod: ModuleRead) => {
     if (!orgId || !canConfigModules) return;
     setTogglingModule(mod.code);
     try {
@@ -255,7 +264,17 @@ export default function SettingsPage() {
       });
     } finally {
       setTogglingModule(null);
+      setConfirmDisableMod(null);
     }
+  };
+
+  const toggleModule = (mod: ModuleRead) => {
+    if (!orgId || !canConfigModules) return;
+    if (mod.enabled) {
+      setConfirmDisableMod(mod);
+      return;
+    }
+    void executeToggleModule(mod);
   };
 
   const governanceLinks = [
@@ -390,10 +409,13 @@ export default function SettingsPage() {
                             defaultValue={org.currency}
                             disabled={!canUpdateOrg}
                           >
-                            <option value="USD">USD</option>
-                            <option value="INR">INR</option>
-                            <option value="EUR">EUR</option>
-                            <option value="GBP">GBP</option>
+                            {Array.from(
+                              new Set(["USD", "INR", "EUR", "GBP", org.currency].filter(Boolean))
+                            ).map((cur) => (
+                              <option key={cur} value={cur}>
+                                {cur}
+                              </option>
+                            ))}
                           </Select>
                         </FormField>
                       </div>
@@ -405,10 +427,21 @@ export default function SettingsPage() {
                           defaultValue={org.timezone}
                           disabled={!canUpdateOrg}
                         >
-                          <option value="UTC">UTC</option>
-                          <option value="Asia/Kolkata">Asia/Kolkata</option>
-                          <option value="America/New_York">America/New_York</option>
-                          <option value="Europe/London">Europe/London</option>
+                          {Array.from(
+                            new Set(
+                              [
+                                "UTC",
+                                "Asia/Kolkata",
+                                "America/New_York",
+                                "Europe/London",
+                                org.timezone,
+                              ].filter(Boolean)
+                            )
+                          ).map((tz) => (
+                            <option key={tz} value={tz}>
+                              {tz}
+                            </option>
+                          ))}
                         </Select>
                       </FormField>
 
@@ -769,6 +802,19 @@ export default function SettingsPage() {
           </PagePanel>
         )}
       </div>
+
+      <ConfirmationDialog
+        open={Boolean(confirmDisableMod)}
+        title={`Disable ${confirmDisableMod?.name ?? "module"}?`}
+        description="Users will lose workspace access to this module until re-enabled. Existing database records remain intact."
+        confirmLabel="Disable module"
+        tone="danger"
+        loading={Boolean(confirmDisableMod && togglingModule === confirmDisableMod.code)}
+        onConfirm={() =>
+          confirmDisableMod ? executeToggleModule(confirmDisableMod) : undefined
+        }
+        onClose={() => setConfirmDisableMod(null)}
+      />
     </AppShell>
   );
 }

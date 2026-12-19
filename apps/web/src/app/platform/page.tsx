@@ -9,7 +9,7 @@ import { buildPageMetadata } from "@/lib/seo";
 export const metadata: Metadata = buildPageMetadata({
   title: "Platform Architecture",
   description:
-    "Explore NBOS modular workspace configuration, multi-tenant UUID isolation, 34-permission RBAC matrix, and connected business ledger design.",
+    "Explore NBOS modular workspace configuration, multi-tenant UUID isolation, 37-permission RBAC matrix, and connected business ledger design.",
   path: "/platform",
 });
 
@@ -147,7 +147,7 @@ export default function PlatformPage() {
               <span>Access Governance</span>
             </p>
             <h2 id="rbac-heading" className="nbos-display-lg mt-3">
-              4 default system roles. 34 customizable permission keys.
+              4 default system roles. 37 customizable permission keys.
             </h2>
             <p className="mt-3 text-[15px] leading-relaxed text-[var(--nbos-ink-secondary)]">
               FastAPI resolves tenant role memberships on every API request before serving CRM

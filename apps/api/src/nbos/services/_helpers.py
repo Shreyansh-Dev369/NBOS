@@ -3,11 +3,16 @@
 from __future__ import annotations
 
 import re
+import uuid
 from datetime import UTC, date, datetime, tzinfo
 from decimal import ROUND_HALF_UP, Decimal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession
+
 from nbos.core.errors import ValidationError
+from nbos.db.models import Membership
 
 _EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
 _PHONE_RE = re.compile(r"^[+0-9()\-\s.]{5,32}$")
@@ -59,3 +64,24 @@ def normalize_optional_phone(phone: str | None) -> str:
             "Phone number must be 5–32 characters using digits, spaces, '+', '-', or parentheses."
         )
     return cleaned
+
+
+async def ensure_active_org_member(
+    session: AsyncSession,
+    *,
+    organization_id: uuid.UUID,
+    user_id: uuid.UUID,
+) -> Membership:
+    """Verify that a user holds an active membership in the target organization."""
+    member = (
+        await session.execute(
+            select(Membership).where(
+                Membership.organization_id == organization_id,
+                Membership.user_id == user_id,
+                Membership.status == "active",
+            )
+        )
+    ).scalar_one_or_none()
+    if member is None:
+        raise ValidationError("Assignee must be an active member of this organization.")
+    return member

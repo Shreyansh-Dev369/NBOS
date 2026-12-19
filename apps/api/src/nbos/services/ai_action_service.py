@@ -11,7 +11,7 @@ from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 from pydantic import ValidationError as PydanticValidationError
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nbos.ai.tool_registry import TOOLS_BY_ID
@@ -29,6 +29,7 @@ from nbos.schemas.crm import CRMFollowUpTaskCreate, CRMInteractionCreate
 from nbos.schemas.finance import FinanceInvoiceCreate, FinanceInvoiceItemCreate
 from nbos.schemas.projects import ProjectCreate, ProjectPriority, ProjectTaskCreate
 from nbos.schemas.tasks import TaskCreate, TaskPriority, TaskStatus, TaskUpdate
+from nbos.services._helpers import org_today
 from nbos.services.ai_usage_service import record_ai_execution
 from nbos.services.audit_service import record_audit_event
 from nbos.services.crm_service import add_interaction, create_crm_followup_task
@@ -208,6 +209,7 @@ async def create_action_proposal(
     payload: AIActionProposalCreate,
     ip_address: str,
     expires_in_hours: int = _PROPOSAL_TTL_HOURS,
+    commit: bool = True,
 ) -> AIActionProposalRead:
     req_perm, _parsed, normalized_args, default_summary = _validate_and_normalize_action(
         tenant=tenant,
@@ -286,8 +288,11 @@ async def create_action_proposal(
         ip_address=ip_address,
         metadata={"action_type": proposal.action_type, "required_permission": req_perm},
     )
-    await session.commit()
-    await session.refresh(proposal)
+    if commit:
+        await session.commit()
+        await session.refresh(proposal)
+    else:
+        await session.flush()
     return _to_proposal_read(proposal)
 
 
@@ -370,6 +375,26 @@ async def approve_and_execute_action(
         action_type=proposal.action_type,
         raw_arguments=proposal.arguments_json,
     )
+    proposal_id_val = proposal.id
+    proposal_action_type = proposal.action_type
+    proposal_preview_summary = proposal.preview_summary
+
+    # Atomically claim pending proposal to prevent concurrent duplicate execution
+    claim = await session.execute(
+        update(AIActionProposal)
+        .where(
+            AIActionProposal.id == proposal_id_val,
+            AIActionProposal.organization_id == tenant.organization_id,
+            AIActionProposal.status == "pending",
+        )
+        .values(status="executing", approved_by_user_id=tenant.user_id)
+    )
+    if int(getattr(claim, "rowcount", 0) or 0) != 1:
+        await session.rollback()
+        raise ConflictError(
+            "Action proposal is already executing or finalized (replay rejected)."
+        )
+    await session.commit()
 
     try:
         exec_result: dict[str, Any] = {}
@@ -479,7 +504,7 @@ async def approve_and_execute_action(
                 tenant=tenant,
                 payload=FinanceInvoiceCreate(
                     customer_id=parsed_args.customer_id,
-                    issue_date=parsed_args.issue_date or date.today(),
+                    issue_date=parsed_args.issue_date or org_today(tenant.organization_timezone),
                     due_date=parsed_args.due_date,
                     status="draft",
                     notes=parsed_args.notes,
@@ -531,11 +556,19 @@ async def approve_and_execute_action(
                 "crm_interaction_id": inter_id,
             }
 
-        proposal.status = "approved_executed"
-        proposal.approved_by_user_id = tenant.user_id
-        proposal.executed_at = datetime.now(UTC)
-        proposal.execution_result_json = exec_result
-        proposal.error_message = ""
+        locked_proposal = (
+            await session.execute(
+                select(AIActionProposal).where(
+                    AIActionProposal.id == proposal_id_val,
+                    AIActionProposal.organization_id == tenant.organization_id,
+                )
+            )
+        ).scalar_one()
+        locked_proposal.status = "approved_executed"
+        locked_proposal.approved_by_user_id = tenant.user_id
+        locked_proposal.executed_at = datetime.now(UTC)
+        locked_proposal.execution_result_json = exec_result
+        locked_proposal.error_message = ""
 
         await record_ai_execution(
             session,
@@ -544,32 +577,42 @@ async def approve_and_execute_action(
             provider="nbos",
             model="controlled_action",
             request_type="action_execution",
-            action_type=proposal.action_type,
-            prompt_summary=proposal.preview_summary,
+            action_type=proposal_action_type,
+            prompt_summary=proposal_preview_summary,
             approval_status="approved",
             status="success",
-            metadata={"proposal_id": str(proposal.id), "required_permission": req_perm},
+            metadata={"proposal_id": str(proposal_id_val), "required_permission": req_perm},
         )
         await record_audit_event(
             session,
             action="ai.action.approve_execute",
             entity_type="ai_action_proposal",
-            entity_id=str(proposal.id),
+            entity_id=str(proposal_id_val),
             organization_id=tenant.organization_id,
             actor_user_id=tenant.user_id,
             ip_address=ip_address,
-            metadata={"action_type": proposal.action_type, "result": exec_result},
+            metadata={"action_type": proposal_action_type, "result": exec_result},
         )
         await session.commit()
+        proposal = locked_proposal
     except Exception as exc:
-        proposal.status = "failed"
-        proposal.approved_by_user_id = tenant.user_id
-        proposal.error_message = str(exc)[:1000]
+        await session.rollback()
+        failed_proposal = (
+            await session.execute(
+                select(AIActionProposal).where(
+                    AIActionProposal.id == proposal_id_val,
+                    AIActionProposal.organization_id == tenant.organization_id,
+                )
+            )
+        ).scalar_one()
+        failed_proposal.status = "failed"
+        failed_proposal.approved_by_user_id = tenant.user_id
+        failed_proposal.error_message = str(exc)[:1000]
         await record_audit_event(
             session,
             action="ai.action.execute_failed",
             entity_type="ai_action_proposal",
-            entity_id=str(proposal.id),
+            entity_id=str(proposal_id_val),
             organization_id=tenant.organization_id,
             actor_user_id=tenant.user_id,
             ip_address=ip_address,

@@ -230,6 +230,9 @@ function ProjectDetailInner() {
         callerMember?.project_role === "viewer"
     );
   const effectiveCanEdit = canWrite && !isViewerOnly && !isClosed;
+  const canComment = Boolean(
+    project && !isClosed && (canManage || project.owner_user_id === user?.id || Boolean(callerMember))
+  );
 
   const openEditProjectModal = () => {
     if (!project) return;
@@ -1515,17 +1518,25 @@ function ProjectDetailInner() {
                   })
                 )}
               </ul>
-              <form onSubmit={(e) => void handleAddComment(e)} className="space-y-2">
-                <Textarea
-                  rows={2}
-                  value={commentBody}
-                  onChange={(e) => setCommentBody(e.target.value)}
-                  placeholder="Share project updates or delivery notes..."
-                />
-                <Button size="sm" type="submit" loading={busy}>
-                  Post comment
-                </Button>
-              </form>
+              {canComment && (
+                <form onSubmit={(e) => void handleAddComment(e)} className="space-y-2">
+                  <Textarea
+                    aria-label="Project comment"
+                    rows={2}
+                    value={commentBody}
+                    onChange={(e) => setCommentBody(e.target.value)}
+                    placeholder="Share project updates or delivery notes..."
+                  />
+                  <Button
+                    size="sm"
+                    type="submit"
+                    loading={busy}
+                    disabled={!commentBody.trim()}
+                  >
+                    Post comment
+                  </Button>
+                </form>
+              )}
             </PagePanel>
 
             <PagePanel title="Project Activity History">
@@ -1848,7 +1859,7 @@ function ProjectDetailInner() {
               Cancel
             </Button>
             <Button type="submit" loading={busy}>
-              {editingMilestone ? "Save milestone" : "Save milestone"}
+              {editingMilestone ? "Update milestone" : "Create milestone"}
             </Button>
           </div>
         </form>

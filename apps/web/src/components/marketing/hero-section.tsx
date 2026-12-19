@@ -67,7 +67,7 @@ export function HeroSection() {
                 <span>Tenant Isolation</span>
               </dt>
               <dd className="mt-1 text-xs leading-snug text-[var(--nbos-ink-muted)]">
-                UUID org scoping with 34 server-enforced RBAC permissions.
+                UUID org scoping with 37 server-enforced RBAC permissions.
               </dd>
             </div>
             <div>

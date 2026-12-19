@@ -73,7 +73,7 @@ export const SOLUTIONS_MENU: readonly NavDropdownItem[] = [
   },
   {
     title: "Multi-Department Enterprises",
-    description: "Enforce 34 granular permissions across isolated org units.",
+    description: "Enforce 37 granular permissions across isolated org units.",
     href: "/solutions#enterprise",
   },
 ];

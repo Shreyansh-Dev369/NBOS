@@ -10,6 +10,7 @@ import {
   Trash2,
   XCircle,
 } from "lucide-react";
+import { ModuleAccessGuard } from "@/components/modules/module-shared";
 import { AISubNav } from "@/components/ai/ai-subnav";
 import { AppShell } from "@/components/shell/app-shell";
 import { Badge } from "@/components/ui/badge";
@@ -65,6 +66,19 @@ function citationHref(c: AICitationRead): string | null {
 }
 
 export default function AIAssistantPage() {
+  return (
+    <ModuleAccessGuard
+      moduleCode="ai_assistant"
+      moduleName="AI Business Assistant"
+      permission="ai.use"
+      loadingLabel="Loading AI Business Assistant..."
+    >
+      <AIAssistantInner />
+    </ModuleAccessGuard>
+  );
+}
+
+function AIAssistantInner() {
   const { activeMembership, hasPermission, isModuleEnabled } = useAuth();
   const orgId = activeMembership?.organization_id;
   const canApprove = hasPermission("ai.approve");
@@ -143,7 +157,7 @@ export default function AIAssistantPage() {
   );
 
   const submitQuestion = async (textToSend: string) => {
-    if (!orgId || !textToSend.trim()) return;
+    if (!orgId || textToSend.trim().length < 2) return;
     setSending(true);
     setMutationError(null);
     setStreamingText("");
@@ -653,15 +667,20 @@ export default function AIAssistantPage() {
                   value={prompt}
                   onChange={(e) => setPrompt(e.target.value)}
                   placeholder="Ask about CRM pipeline, unpaid invoices, overdue tasks, project delays, or uploaded documents..."
+                  minLength={2}
                   rows={3}
                 />
               </FormField>
               <div className="mt-3 flex flex-wrap items-center justify-between gap-2">
                 <span className="text-[11px] text-[var(--nbos-ink-muted)]">
-                  Strictly scoped to your tenant & RBAC permissions. Write
-                  operations require approval.
+                  Strictly scoped to your tenant &amp; RBAC permissions. Write
+                  operations require approval (min 2 characters).
                 </span>
-                <Button type="submit" loading={sending} disabled={!prompt.trim()}>
+                <Button
+                  type="submit"
+                  loading={sending}
+                  disabled={prompt.trim().length < 2}
+                >
                   <Send className="h-3.5 w-3.5" />
                   Ask assistant
                 </Button>

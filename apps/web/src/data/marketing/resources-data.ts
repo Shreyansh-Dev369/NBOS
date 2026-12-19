@@ -56,7 +56,7 @@ export const RESOURCES_CATALOG: readonly ResourceEntry[] = [
   {
     id: "security-rbac-isolation",
     category: "Technical & Security",
-    title: "Multi-Tenant Isolation, Argon2id Sessions & 34-Permission RBAC",
+    title: "Multi-Tenant Isolation, Argon2id Sessions & 37-Permission RBAC",
     summary:
       "Deep technical breakdown of how NBOS enforces organization membership, cookie/CSRF parity, rotating refresh tokens, and fail-closed server authorization.",
     highlights: [

@@ -27,7 +27,7 @@ const SETUP_STEPS = [
     step: "04",
     title: "Configure roles.",
     detail:
-      "Start from four built-in system roles (Owner, Admin, Manager, Employee) or craft custom roles spanning 34 server-enforced operational and financial permissions.",
+      "Start from four built-in system roles (Owner, Admin, Manager, Employee) or craft custom roles spanning 37 server-enforced operational and financial permissions.",
   },
   {
     step: "05",
@@ -253,7 +253,7 @@ export function OnboardingJourneySection() {
                 href="/platform#rbac"
                 className="mt-5 inline-flex items-center gap-1.5 text-xs font-bold text-[var(--nbos-accent)] hover:underline"
               >
-                <span>Inspect the 34-permission matrix</span>
+                <span>Inspect the 37-permission matrix</span>
                 <ArrowRight className="h-3.5 w-3.5" aria-hidden="true" />
               </Link>
             </div>

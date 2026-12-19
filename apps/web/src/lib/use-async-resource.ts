@@ -45,17 +45,39 @@ export function useAsyncResource<T>(
   const depsKey = JSON.stringify(deps);
 
   useEffect(() => {
-    if (!enabled) return;
     let cancelled = false;
+    if (!enabled) {
+      queueMicrotask(() => {
+        if (!cancelled) {
+          setState((prev) => (prev.loading ? { ...prev, loading: false } : prev));
+        }
+      });
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    let settled = false;
+    queueMicrotask(() => {
+      if (!cancelled && !settled) {
+        setState((prev) =>
+          prev.loading && prev.error === null
+            ? prev
+            : { ...prev, loading: true, error: null }
+        );
+      }
+    });
 
     fetcherRef
       .current()
       .then((result) => {
+        settled = true;
         if (!cancelled) {
           setState({ data: result, loading: false, error: null });
         }
       })
       .catch((err: unknown) => {
+        settled = true;
         if (!cancelled) {
           setState((prev) => ({
             ...prev,

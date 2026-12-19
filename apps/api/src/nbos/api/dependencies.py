@@ -53,11 +53,26 @@ def _as_utc(dt: datetime) -> datetime:
     return dt.astimezone(UTC)
 
 
-def get_client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()[:64]
+def get_client_ip(request: Request, settings: Settings | None = None) -> str:
+    resolved = settings or get_settings()
+    if resolved.trust_proxy_headers:
+        forwarded = request.headers.get("x-forwarded-for")
+        if forwarded:
+            return forwarded.split(",")[0].strip()[:64]
     return (request.client.host if request.client else "unknown")[:64]
+
+
+def verify_cookie_csrf(request: Request, settings: Settings) -> None:
+    """Enforce origin and double-submit CSRF checks for cookie-authenticated mutations."""
+    origin = request.headers.get("origin")
+    if origin and origin not in settings.cors_origins:
+        raise AuthorizationError("Cross-origin request rejected by CSRF policy.")
+    csrf_cookie = request.cookies.get(CSRF_COOKIE_NAME, "")
+    csrf_header = request.headers.get("x-nbos-csrf", "")
+    if not csrf_cookie or not csrf_header or not hmac.compare_digest(
+        csrf_cookie, csrf_header
+    ):
+        raise AuthorizationError("Invalid or missing CSRF token.")
 
 
 def enforce_api_rate_limit(
@@ -66,7 +81,7 @@ def enforce_api_rate_limit(
 ) -> None:
     if not settings.rate_limit_enabled:
         return
-    ip = get_client_ip(request)
+    ip = get_client_ip(request, settings)
     rate_limiter.check(
         key=f"api:{ip}",
         limit=settings.rate_limit_api_per_minute,
@@ -80,7 +95,7 @@ def enforce_login_rate_limit(
 ) -> None:
     if not settings.rate_limit_enabled:
         return
-    ip = get_client_ip(request)
+    ip = get_client_ip(request, settings)
     rate_limiter.check(
         key=f"login:{ip}",
         limit=settings.rate_limit_login_per_minute,
@@ -107,15 +122,7 @@ async def get_current_principal(
         raise AuthenticationError("Authentication credentials were not provided.")
 
     if scheme == "cookie" and request.method in {"POST", "PUT", "PATCH", "DELETE"}:
-        origin = request.headers.get("origin")
-        if origin and origin not in settings.cors_origins:
-            raise AuthorizationError("Cross-origin request rejected by CSRF policy.")
-        csrf_cookie = request.cookies.get(CSRF_COOKIE_NAME, "")
-        csrf_header = request.headers.get("x-nbos-csrf", "")
-        if not csrf_cookie or not csrf_header or not hmac.compare_digest(
-            csrf_cookie, csrf_header
-        ):
-            raise AuthorizationError("Invalid or missing CSRF token.")
+        verify_cookie_csrf(request, settings)
 
     payload = decode_access_token(token, settings)
     user_id = uuid.UUID(str(payload["sub"]))

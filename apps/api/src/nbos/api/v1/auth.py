@@ -16,9 +16,10 @@ from nbos.api.dependencies import (
     enforce_login_rate_limit,
     get_client_ip,
     get_current_principal,
+    verify_cookie_csrf,
 )
 from nbos.core.config import Settings, get_settings
-from nbos.core.errors import AuthenticationError, AuthorizationError
+from nbos.core.errors import AuthenticationError
 from nbos.db.session import get_db_session
 from nbos.schemas.auth import (
     AuthMeResponse,
@@ -176,9 +177,7 @@ async def refresh(
         raise AuthenticationError("Refresh token was not provided.")
 
     if cookie_token and not body_token:
-        origin = request.headers.get("origin")
-        if origin and origin not in settings.cors_origins:
-            raise AuthorizationError("Cross-origin refresh rejected by CSRF policy.")
+        verify_cookie_csrf(request, settings)
 
     user, user_session, access_token, new_refresh_token, memberships = (
         await refresh_user_session(
@@ -263,6 +262,7 @@ async def change_password_endpoint(
         current_password=payload.current_password,
         new_password=payload.new_password,
         active_organization_id=principal.active_organization_id,
+        current_session_id=principal.session_id,
         ip_address=get_client_ip(request),
     )
 

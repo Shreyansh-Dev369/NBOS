@@ -88,6 +88,8 @@ interface CRMWorkspacePayload {
   companies: PaginatedResponse<CRMCompanyRead>;
   members: MemberRead[];
   customers: ERPCustomerRead[];
+  lookupCompanies: CRMCompanyRead[];
+  lookupContacts: CRMContactRead[];
 }
 
 const EMPTY_PAGE = { items: [], total: 0, limit: PAGE_SIZE, offset: 0 };
@@ -207,6 +209,8 @@ function CRMWorkspaceInner() {
           companies,
           members,
           customersRes,
+          lookupCompaniesRes,
+          lookupContactsRes,
         ] = await Promise.all([
           apiFetch<OrganizationRead>(`/api/v1/organizations/${orgId}`).catch(
             () => null
@@ -244,6 +248,12 @@ function CRMWorkspaceInner() {
                 `/api/v1/organizations/${orgId}/erp/customers?limit=100`
               ).catch(() => EMPTY_PAGE)
             : Promise.resolve<PaginatedResponse<ERPCustomerRead>>(EMPTY_PAGE),
+          apiFetch<PaginatedResponse<CRMCompanyRead>>(
+            `/api/v1/organizations/${orgId}/crm/companies?limit=100`
+          ).catch(() => EMPTY_PAGE),
+          apiFetch<PaginatedResponse<CRMContactRead>>(
+            `/api/v1/organizations/${orgId}/crm/contacts?limit=100`
+          ).catch(() => EMPTY_PAGE),
         ]);
 
         return {
@@ -257,6 +267,8 @@ function CRMWorkspaceInner() {
           companies,
           members,
           customers: customersRes.items,
+          lookupCompanies: lookupCompaniesRes.items,
+          lookupContacts: lookupContactsRes.items,
         };
       },
       {
@@ -270,6 +282,8 @@ function CRMWorkspaceInner() {
         companies: EMPTY_PAGE,
         members: [],
         customers: [],
+        lookupCompanies: [],
+        lookupContacts: [],
       },
       Boolean(orgId),
       [
@@ -1667,8 +1681,8 @@ function CRMWorkspaceInner() {
         open={dealModalOpen}
         orgId={orgId}
         stages={stages}
-        companies={data.companies.items}
-        contacts={data.contacts.items}
+        companies={data.lookupCompanies}
+        contacts={data.lookupContacts}
         customers={data.customers}
         members={data.members}
         defaultCurrency={currency}
@@ -1678,7 +1692,7 @@ function CRMWorkspaceInner() {
       <CreateContactDialog
         open={contactModalOpen}
         orgId={orgId}
-        companies={data.companies.items}
+        companies={data.lookupCompanies}
         customers={data.customers}
         members={data.members}
         onClose={() => setContactModalOpen(false)}

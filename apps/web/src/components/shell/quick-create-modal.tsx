@@ -8,6 +8,7 @@ import { ErrorState } from "@/components/ui/state-view";
 import { useToast } from "@/components/ui/toast";
 import { useAuth } from "@/lib/auth-context";
 import { ApiClientError, apiFetch } from "@/lib/api-client";
+import { formatLocalDateKey } from "@/components/dashboard/dashboard-utils";
 import { orgDateInputToDueIso } from "@/lib/project-task-utils";
 import type { OrganizationRead, PaginatedResponse, ProjectRead } from "@/lib/types";
 
@@ -155,7 +156,7 @@ export function QuickCreateModal({
             amount: String(fd.get("amount") || "0.00").trim(),
             currency,
             transaction_date: String(
-              fd.get("transaction_date") || new Date().toISOString().slice(0, 10)
+              fd.get("transaction_date") || formatLocalDateKey(new Date())
             ),
             description: String(fd.get("description") || "").trim(),
           }),
@@ -368,7 +369,7 @@ export function QuickCreateModal({
                 name="transaction_date"
                 type="date"
                 required
-                defaultValue={new Date().toISOString().slice(0, 10)}
+                defaultValue={formatLocalDateKey(new Date())}
               />
             </FormField>
             <FormField label="Description" htmlFor="qc-tx-desc" required>

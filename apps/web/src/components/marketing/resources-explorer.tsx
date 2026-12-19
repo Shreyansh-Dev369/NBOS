@@ -130,7 +130,7 @@ export function ResourcesExplorer() {
           <div className="rounded-[var(--nbos-radius-md)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-bg-canvas)] p-5 text-xs">
             <p className="font-bold text-[var(--nbos-success)]">Active in Current Release (v1)</p>
             <ul className="mt-2.5 space-y-1.5 text-[var(--nbos-ink-secondary)]">
-              <li>• Multi-tenant org creation, module gating, and 34-permission RBAC</li>
+              <li>• Multi-tenant org creation, module gating, and 37-permission RBAC</li>
               <li>• CRM Pipeline, ERP Core inventory ledger, Finance invoices/CSV/PDF</li>
               <li>• Projects, cyclic-guarded Tasks, PGVector RAG, and Approval AI queue</li>
             </ul>
@@ -139,7 +139,7 @@ export function ResourcesExplorer() {
             <p className="font-bold text-[var(--nbos-ink-primary)]">Planned Phase 4 Extensions</p>
             <ul className="mt-2.5 space-y-1.5 text-[var(--nbos-ink-secondary)]">
               <li>• Production SMTP email transport (tokens safe-logged during local setup)</li>
-              <li>• External calendar sync, messaging channels, and external MCP bridges</li>
+              <li>• External calendar sync, messaging channels, and pre-built SaaS OAuth bridges</li>
               <li>• Validated machine learning forecasting &amp; risk scoring pipelines</li>
             </ul>
           </div>

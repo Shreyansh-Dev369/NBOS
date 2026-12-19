@@ -581,7 +581,8 @@ async def get_dashboard_summary(
                 tenant=tenant,
             )
             # Do not expose module records if caller lacks that module's read permission
-            if mod_code not in {"platform", ""} and f"{mod_code}.read" not in tenant.permissions:
+            req_read_perm = "ai.use" if mod_code == "ai_assistant" else f"{mod_code}.read"
+            if mod_code not in {"platform", ""} and req_read_perm not in tenant.permissions:
                 continue
             label_meta = (
                 ev.metadata_json.get("title")

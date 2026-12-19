@@ -172,7 +172,7 @@ export function ModuleAccessGuard({
   loadingLabel = "Loading module workspace...",
   children,
 }: {
-  moduleCode: string;
+  moduleCode?: string;
   moduleName: string;
   permission: string;
   loadingLabel?: string;
@@ -188,8 +188,8 @@ export function ModuleAccessGuard({
     );
   }
 
-  if (!isModuleEnabled(moduleCode)) {
-    const canManage = hasPermission("modules.manage");
+  if (moduleCode && !isModuleEnabled(moduleCode)) {
+    const canManage = hasPermission("modules.configure");
     return (
       <AppShell title={moduleName}>
         <EmptyState
@@ -198,10 +198,10 @@ export function ModuleAccessGuard({
           description={`Your organization has disabled the ${moduleName} module. Historical records remain safe in storage until an administrator enables it.`}
           action={
             canManage ? (
-              <Link href="/app/settings">
+              <Link href="/app/modules">
                 <Button variant="secondary" size="sm">
                   <Settings className="h-3.5 w-3.5" aria-hidden="true" />
-                  Manage Modules in Settings
+                  Manage Workspace Modules
                 </Button>
               </Link>
             ) : undefined

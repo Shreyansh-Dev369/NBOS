@@ -345,12 +345,15 @@ describe("AI Intelligence Frontend Suite", () => {
       expect(approveSpy).toHaveBeenCalled();
     });
 
-    // Permission-aware navigation hides Usage & Quotas when user lacks ai.usage.read
+    // Permission-aware guard denies AIUsagePage without ai.usage.read and allows it when granted
     mockPermissions = ["org.read", "ai.use"];
-    render(<AIUsagePage />);
+    const { rerender } = render(<AIUsagePage />);
+    expect(screen.getByText("Permission required")).toBeInTheDocument();
+
+    mockPermissions = ["org.read", "ai.use", "ai.usage.read"];
+    rerender(<AIUsagePage />);
     await waitFor(() => {
       expect(screen.getAllByText("950").length).toBeGreaterThan(0);
     });
-    expect(screen.queryByText("Usage & Quotas")).not.toBeInTheDocument();
   });
 });

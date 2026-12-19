@@ -121,18 +121,11 @@ def accessible_task_clause(tenant: TenantContext) -> ColumnElement[bool] | None:
 async def _ensure_org_member(
     session: AsyncSession, *, organization_id: uuid.UUID, user_id: uuid.UUID
 ) -> Membership:
-    member = (
-        await session.execute(
-            select(Membership).where(
-                Membership.organization_id == organization_id,
-                Membership.user_id == user_id,
-                Membership.status == "active",
-            )
-        )
-    ).scalar_one_or_none()
-    if member is None:
-        raise ValidationError("Assignee must be an active member of this organization.")
-    return member
+    from nbos.services._helpers import ensure_active_org_member
+
+    return await ensure_active_org_member(
+        session, organization_id=organization_id, user_id=user_id
+    )
 
 
 async def _validate_project_link(
@@ -1233,7 +1226,10 @@ async def update_task(
             ip_address=ip_address,
             metadata={"changes": changes},
         )
-        if any(c.startswith("assignee") for c in changes) and task.assignee_user_id is not None:
+        if any(
+            c in {"assigned", "reassigned"} or c.startswith("assignee")
+            for c in changes
+        ) and task.assignee_user_id is not None:
             await dispatch_workflow_event(
                 session,
                 organization_id=tenant.organization_id,

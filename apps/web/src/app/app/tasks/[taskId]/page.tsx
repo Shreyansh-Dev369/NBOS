@@ -184,8 +184,11 @@ function TaskDetailInner() {
     setEditOpen(true);
   };
 
-  const patchTask = async (payload: Record<string, unknown>, message: string) => {
-    if (!task) return;
+  const patchTask = async (
+    payload: Record<string, unknown>,
+    message: string
+  ): Promise<boolean> => {
+    if (!task) return false;
     setSaving(true);
     setMutationError(null);
     try {
@@ -196,11 +199,13 @@ function TaskDetailInner() {
       toast.success("Task updated", message);
       emitWorkspaceMutated();
       reload();
+      return true;
     } catch (err) {
       const msg =
         err instanceof ApiClientError ? err.message : "Could not update task.";
       setMutationError(msg);
       toast.error("Update blocked", msg);
+      return false;
     } finally {
       setSaving(false);
     }
@@ -209,13 +214,13 @@ function TaskDetailInner() {
   const handleSaveDetails = async (e: FormEvent) => {
     e.preventDefault();
     if (!task) return;
-    await patchTask(
+    const ok = await patchTask(
       {
         title: titleDraft.trim(),
         description: descDraft.trim(),
         priority: prioDraft,
         assignee_user_id: assigneeDraft || null,
-        clear_assignee: !assigneeDraft && Boolean(task.assignee_user_id),
+        unassign: !assigneeDraft && Boolean(task.assignee_user_id),
         project_id: projectDraft || null,
         clear_project: !projectDraft && Boolean(task.project_id),
         milestone_id: milestoneDraft || null,
@@ -225,10 +230,12 @@ function TaskDetailInner() {
         due_at: dueDraft ? orgDateInputToDueIso(dueDraft, orgTz) : null,
         clear_due_at: !dueDraft && Boolean(task.due_at),
         estimated_hours: hoursDraft.trim() || null,
+        clear_estimated_hours:
+          !hoursDraft.trim() && task.estimated_hours !== null,
       },
       "Changes saved"
     );
-    setEditOpen(false);
+    if (ok) setEditOpen(false);
   };
 
   const handleAddSubtask = async (e: FormEvent) => {

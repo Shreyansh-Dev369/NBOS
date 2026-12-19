@@ -11,7 +11,11 @@ from fastapi import Depends
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from nbos.ai.providers.base import EmbeddingProvider, LLMProvider
+from nbos.ai.providers.base import (
+    EmbeddingProvider,
+    LLMProvider,
+    validate_model_identifier,
+)
 from nbos.ai.providers.gemini import GeminiEmbeddingProvider, GeminiLLMProvider
 from nbos.ai.providers.openai import OpenAIEmbeddingProvider, OpenAILLMProvider
 from nbos.ai.providers.unconfigured import (
@@ -191,7 +195,7 @@ def estimate_cost_usd(
 def resolve_llm_provider_for_model(
     settings: Settings, *, model_override: str | None = None
 ) -> LLMProvider:
-    model_id = (model_override or settings.llm_model).strip()
+    model_id = validate_model_identifier(model_override or settings.llm_model)
     prov = settings.llm_provider.strip().lower()
     if prov in _EXTRA_LLM_FACTORIES:
         return _EXTRA_LLM_FACTORIES[prov](settings, model_id)
@@ -407,13 +411,11 @@ async def upsert_tenant_model_config(
     settings: Settings,
     ip_address: str,
 ) -> ModelRegistryEntry:
-    if not (
-        "ai.manage" in tenant.permissions or "ai.approve" in tenant.permissions
-    ):
+    if "ai.manage" not in tenant.permissions:
         raise AuthorizationError("Permission 'ai.manage' is required to configure AI models.")
 
     norm_provider = provider.strip().lower()
-    norm_model = model_id.strip()
+    norm_model = validate_model_identifier(model_id)
     norm_cap = capability.strip().lower()
     if norm_cap not in {"chat", "embedding"}:
         raise ValidationError("Model capability must be 'chat' or 'embedding'.")

@@ -76,7 +76,7 @@ describe("NBOS Public Marketing Website", () => {
     render(<ResourcesExplorer />);
     fireEvent.click(screen.getByRole("tab", { name: /Technical & Security/i }));
     expect(
-      screen.getByText(/Multi-Tenant Isolation, Argon2id Sessions & 34-Permission RBAC/i)
+      screen.getByText(/Multi-Tenant Isolation, Argon2id Sessions & 37-Permission RBAC/i)
     ).toBeInTheDocument();
   });
 

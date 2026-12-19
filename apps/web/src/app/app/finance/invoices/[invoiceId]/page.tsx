@@ -443,7 +443,7 @@ function InvoiceDetailInner() {
               </div>
               <div className="flex justify-between border-t border-[var(--nbos-border-subtle)] pt-1.5 text-sm font-bold text-[var(--nbos-ink-primary)]">
                 <dt>Remaining Balance Due</dt>
-                <dd className="nbos-mono">{invoice.balance_due}</dd>
+                <dd className="nbos-mono">{formatMoney(invoice.balance_due, invoice.currency)}</dd>
               </div>
             </dl>
           </div>

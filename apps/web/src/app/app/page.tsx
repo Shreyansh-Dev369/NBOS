@@ -37,7 +37,7 @@ import {
 } from "@/components/shell/quick-create-modal";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/form-field";
+import { Input, ValidationMessage } from "@/components/ui/form-field";
 import { TintedMetricCard } from "@/components/ui/metric-card";
 import { SkeletonCard } from "@/components/ui/skeleton";
 import { EmptyState, ErrorState } from "@/components/ui/state-view";
@@ -83,6 +83,7 @@ export default function WorkspaceOverviewPage() {
   const canReadModules = hasPermission("modules.read");
   const canReadIntegrations = hasPermission("integrations.read");
   const canUseAi = isModuleEnabled("ai_assistant") && hasPermission("ai.use");
+  const isDateRangeInvalid = Boolean(dateFrom && dateTo && dateFrom > dateTo);
 
   const { data, loading, error, reload } = useAsyncResource<OverviewData>(
     async () => {
@@ -126,8 +127,8 @@ export default function WorkspaceOverviewPage() {
       };
     },
     INITIAL_OVERVIEW,
-    Boolean(orgId),
-    [orgId, dateFrom, dateTo, canReadModules, canReadIntegrations, canUseAi]
+    Boolean(orgId) && !isDateRangeInvalid,
+    [orgId, dateFrom, dateTo, isDateRangeInvalid, canReadModules, canReadIntegrations, canUseAi]
   );
 
   // Refresh dashboard automatically if an entity is created via Command Palette
@@ -278,6 +279,11 @@ export default function WorkspaceOverviewPage() {
         </div>
       }
     >
+      {isDateRangeInvalid && (
+        <div className="mb-4 rounded-[var(--nbos-radius-md)] border border-[var(--nbos-danger)]/30 bg-[var(--nbos-danger-tint)] px-3.5 py-2.5">
+          <ValidationMessage message="Dashboard end date must be on or after the start date." />
+        </div>
+      )}
       {loading && !org ? (
         <div className="space-y-6" role="status" aria-label="Loading executive dashboard">
           <div className="grid gap-6 lg:grid-cols-12">
@@ -333,7 +339,7 @@ export default function WorkspaceOverviewPage() {
               ))}
               {isModuleEnabled("finance") && hasPermission("finance.write") && (
                 <Link
-                  href="/app/finance"
+                  href="/app/finance?create=invoice"
                   className="nbos-focusable inline-flex h-8 items-center gap-1 rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-strong)] bg-[var(--nbos-surface-1)] px-3 text-xs font-semibold text-[var(--nbos-ink-primary)] hover:bg-[var(--nbos-hover-bg)]"
                 >
                   New invoice

@@ -7,6 +7,7 @@ from datetime import UTC, date, datetime, time, timedelta
 from decimal import Decimal
 
 from sqlalchemy import func, or_, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 from sqlalchemy.orm import selectinload
 from sqlalchemy.sql.elements import ColumnElement
@@ -1163,6 +1164,7 @@ async def convert_lead(
             select(CRMLead)
             .where(CRMLead.id == lead_id, CRMLead.organization_id == tenant.organization_id)
             .options(selectinload(CRMLead.owner))
+            .with_for_update()
         )
     ).scalar_one_or_none()
     if lead is None:
@@ -1177,7 +1179,11 @@ async def convert_lead(
                 .where(CRMContact.id == lead.converted_contact_id)
                 .options(selectinload(CRMContact.company), selectinload(CRMContact.owner))
             )
-        ).scalar_one()
+        ).scalar_one_or_none()
+        if existing_contact is None:
+            raise ConflictError(
+                "Lead conversion references a contact record that no longer exists."
+            )
         existing_company = (
             (
                 await session.execute(
@@ -1848,6 +1854,7 @@ async def create_project_from_deal(
                 selectinload(CRMDeal.company),
                 selectinload(CRMDeal.contact),
             )
+            .with_for_update()
         )
     ).scalar_one_or_none()
     if deal is None:
@@ -1902,22 +1909,39 @@ async def create_project_from_deal(
         else (deal.notes or f"Delivery project launched from CRM deal '{deal.title}'.")
     )
 
-    project = await create_project_internal(
-        session,
-        tenant=tenant,
-        payload=ProjectCreate(
-            name=project_name,
-            description=project_desc,
-            status=payload.status,
-            priority=payload.priority,
-            owner_user_id=owner_id,
-            customer_id=customer_id,
-            source_deal_id=deal.id,
-            start_date=payload.start_date,
-            target_end_date=payload.target_end_date or deal.expected_close_date,
-        ),
-        ip_address=ip_address,
-    )
+    try:
+        async with session.begin_nested():
+            project = await create_project_internal(
+                session,
+                tenant=tenant,
+                payload=ProjectCreate(
+                    name=project_name,
+                    description=project_desc,
+                    status=payload.status,
+                    priority=payload.priority,
+                    owner_user_id=owner_id,
+                    customer_id=customer_id,
+                    source_deal_id=deal.id,
+                    start_date=payload.start_date,
+                    target_end_date=payload.target_end_date or deal.expected_close_date,
+                ),
+                ip_address=ip_address,
+            )
+    except IntegrityError:
+        existing_id = (
+            await session.execute(
+                select(Project.id).where(
+                    Project.organization_id == tenant.organization_id,
+                    Project.source_deal_id == deal.id,
+                )
+            )
+        ).scalar_one_or_none()
+        if existing_id is not None:
+            return (
+                await get_project_detail(session, tenant=tenant, project_id=existing_id),
+                False,
+            )
+        raise
     session.add(
         CRMInteraction(
             organization_id=tenant.organization_id,
