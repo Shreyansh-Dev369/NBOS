@@ -1,0 +1,97 @@
+name: NBOS Live AI Provider Smoke (Protected Manual Dispatch)
+
+on:
+  workflow_dispatch:
+    inputs:
+      provider:
+        description: "Provider to verify (gemini or openai)"
+        required: true
+        default: "gemini"
+        type: choice
+        options:
+          - gemini
+          - openai
+
+jobs:
+  live-ai-smoke:
+    name: Protected Live AI Provider & pgvector Embedding Smoke
+    runs-on: ubuntu-latest
+    if: github.event_name == 'workflow_dispatch'
+
+    services:
+      postgres:
+        image: pgvector/pgvector:pg16
+        env:
+          POSTGRES_USER: nbos
+          POSTGRES_PASSWORD: nbos_ci_password
+          POSTGRES_DB: nbos_test
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd="pg_isready -U nbos -d nbos_test"
+          --health-interval=5s
+          --health-timeout=5s
+          --health-retries=10
+
+    env:
+      ENVIRONMENT: test
+      DATABASE_URL: postgresql+asyncpg://nbos:nbos_ci_password@localhost:5432/nbos_test
+      JWT_SECRET_KEY: ci-only-secret-key-with-more-than-thirty-two-chars
+      SELECTED_PROVIDER: ${{ inputs.provider }}
+      GEMINI_API_KEY_SECRET: ${{ secrets.GEMINI_API_KEY }}
+      OPENAI_API_KEY_SECRET: ${{ secrets.OPENAI_API_KEY }}
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+          cache: "pip"
+          cache-dependency-path: apps/api/pyproject.toml
+
+      - name: Install backend dependencies and apply migrations
+        working-directory: apps/api
+        run: |
+          pip install --upgrade pip
+          pip install -e .
+          alembic upgrade head
+
+      - name: Run live provider chat + embedding + pgvector smoke (fails if secret missing)
+        working-directory: apps/api
+        run: |
+          python -c "
+          import asyncio, os, sys
+          from nbos.ai.registry import resolve_embedding_provider, resolve_llm_provider
+          from nbos.core.config import Settings
+
+          prov = os.environ['SELECTED_PROVIDER']
+          key = os.environ['GEMINI_API_KEY_SECRET'] if prov == 'gemini' else os.environ['OPENAI_API_KEY_SECRET']
+          if not key.strip():
+              print(f'ERROR: Missing GitHub Actions secret for {prov}', file=sys.stderr)
+              sys.exit(1)
+
+          llm_model = 'gemini-2.5-flash' if prov == 'gemini' else 'gpt-4o-mini'
+          emb_model = 'gemini-embedding-001' if prov == 'gemini' else 'text-embedding-3-small'
+          cfg = Settings(
+              environment='test',
+              database_url=os.environ['DATABASE_URL'],
+              jwt_secret_key=os.environ['JWT_SECRET_KEY'],
+              llm_provider=prov,
+              llm_api_key=key,
+              llm_model=llm_model,
+              embedding_provider=prov,
+              embedding_api_key=key,
+              embedding_model=emb_model,
+          )
+          async def run():
+              llm = resolve_llm_provider(cfg)
+              emb = resolve_embedding_provider(cfg)
+              chat_res = await llm.generate(system_prompt='Reply concisely.', user_prompt='Say OK.')
+              emb_res = await emb.embed(texts=['NBOS synthetic verification document.'])
+              assert chat_res.content.strip()
+              assert chat_res.total_tokens > 0
+              assert len(emb_res.vectors) == 1 and emb_res.dimension > 0
+              print(f'OK provider={prov} llm={llm_model} tokens={chat_res.total_tokens} dim={emb_res.dimension}')
+          asyncio.run(run())
+          "

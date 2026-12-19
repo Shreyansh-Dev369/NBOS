@@ -65,9 +65,34 @@ jobs:
           alembic downgrade base
           alembic upgrade head
 
-      - name: Validate production environment guard
+      - name: Verify PostgreSQL 16, pgvector extension, and Alembic head state
+        working-directory: apps/api
         run: |
-          ENVIRONMENT=staging python scripts/validate_env.py
+          python -c "
+          import asyncio, os, asyncpg
+          async def check():
+              dsn = os.environ['DATABASE_URL'].replace('postgresql+asyncpg://', 'postgresql://')
+              conn = await asyncpg.connect(dsn)
+              try:
+                  pg_ver = await conn.fetchval('SHOW server_version_num')
+                  ext_ver = await conn.fetchval(\"SELECT extversion FROM pg_extension WHERE extname='vector'\")
+                  rev = await conn.fetchval('SELECT version_num FROM alembic_version')
+                  tables = await conn.fetchval(\"SELECT count(*) FROM information_schema.tables WHERE table_schema='public'\")
+                  print(f'PG={pg_ver} pgvector={ext_ver} alembic={rev} tables={tables}')
+                  assert int(pg_ver) >= 160000
+                  assert ext_ver is not None
+                  assert rev == '0013_v1_release_hardening'
+                  assert int(tables) >= 59
+              finally:
+                  await conn.close()
+          asyncio.run(check())
+          "
+
+      - name: Validate production environment guard
+        env:
+          ENVIRONMENT: staging
+          COOKIE_SECURE: "true"
+        run: python scripts/validate_env.py
 
       - name: Run Pytest suite against real PostgreSQL + pgvector
         working-directory: apps/api
@@ -102,6 +127,10 @@ jobs:
         working-directory: apps/web
         run: npm test
 
+      - name: Audit frontend dependencies (high/critical)
+        working-directory: apps/web
+        run: npm audit --audit-level=high
+
       - name: Build production Next.js bundle
         working-directory: apps/web
         env:
@@ -114,9 +143,20 @@ jobs:
           npx playwright install chromium --with-deps
           npx next start -p 3000 &
           SERVER_PID=$!
-          sleep 3
+          trap 'kill $SERVER_PID 2>/dev/null || true' EXIT
+          READY=0
+          for i in $(seq 1 30); do
+            if curl -sf http://127.0.0.1:3000 >/dev/null; then
+              READY=1
+              break
+            fi
+            sleep 1
+          done
+          if [ "$READY" -ne 1 ]; then
+            echo "Next.js server failed to start for Playwright smoke test."
+            exit 1
+          fi
           npx playwright test e2e/foundation.spec.ts
-          kill $SERVER_PID
 
   e2e-full-stack:
     name: Full-Stack Playwright E2E (PostgreSQL + FastAPI + Next.js)
@@ -141,7 +181,7 @@ jobs:
       ENVIRONMENT: test
       DATABASE_URL: postgresql+asyncpg://nbos:nbos_ci_password@localhost:5432/nbos_test
       JWT_SECRET_KEY: ci-only-secret-key-with-more-than-thirty-two-chars
-      CORS_ORIGINS: http://127.0.0.1:3000,http://localhost:3000
+      CORS_ORIGINS: '["http://127.0.0.1:3000","http://localhost:3000"]'
       NEXT_PUBLIC_API_BASE_URL: http://127.0.0.1:8000
       LLM_PROVIDER: none
       EMBEDDING_PROVIDER: none
@@ -184,16 +224,20 @@ jobs:
           API_PID=$!
           (cd apps/web && npx next start -p 3000) &
           WEB_PID=$!
-          for i in $(seq 1 30); do
-            if curl -sf http://127.0.0.1:8000/api/v1/health && curl -sf http://127.0.0.1:3000; then
+          trap 'kill $API_PID $WEB_PID 2>/dev/null || true' EXIT
+          READY=0
+          for i in $(seq 1 45); do
+            if curl -sf http://127.0.0.1:8000/api/v1/health >/dev/null && curl -sf http://127.0.0.1:3000 >/dev/null; then
+              READY=1
               break
             fi
             sleep 1
           done
-          (cd apps/web && npx playwright test)
-          TEST_EXIT=$?
-          kill $API_PID $WEB_PID || true
-          exit $TEST_EXIT
+          if [ "$READY" -ne 1 ]; then
+            echo "FastAPI or Next.js failed readiness check before Playwright E2E."
+            exit 1
+          fi
+          (cd apps/web && npx playwright test --workers=1)
 
   security-hygiene:
     name: Repository Security & Secret Hygiene

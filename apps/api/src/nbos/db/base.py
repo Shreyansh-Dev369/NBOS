@@ -7,7 +7,7 @@ from datetime import UTC, datetime
 from typing import Any
 
 from pgvector.sqlalchemy import Vector
-from sqlalchemy import JSON, DateTime, Uuid
+from sqlalchemy import JSON, DateTime, Float, Uuid
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.engine import Dialect
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
@@ -44,6 +44,23 @@ class VectorCompat(TypeDecorator[list[float]]):
         if dialect.name == "postgresql":
             return dialect.type_descriptor(Vector(self.dim))
         return dialect.type_descriptor(JSON())
+
+    class Comparator(TypeDecorator.Comparator[list[float]]):
+        """Expose pgvector distance operators through the TypeDecorator wrapper."""
+
+        def l2_distance(self, other: object) -> Any:
+            return self.op("<->", return_type=Float)(other)
+
+        def max_inner_product(self, other: object) -> Any:
+            return self.op("<#>", return_type=Float)(other)
+
+        def cosine_distance(self, other: object) -> Any:
+            return self.op("<=>", return_type=Float)(other)
+
+        def l1_distance(self, other: object) -> Any:
+            return self.op("<+>", return_type=Float)(other)
+
+    comparator_factory = Comparator
 
 
 class Base(DeclarativeBase):

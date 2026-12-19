@@ -15,6 +15,20 @@ from nbos.core.errors import AppError
 _RETRYABLE_STATUS_CODES = frozenset({408, 429, 500, 502, 503, 504})
 
 
+def _retry_delay_seconds(resp: Any, attempt: int) -> float:
+    """Compute bounded retry delay, respecting numeric Retry-After headers when present."""
+    headers = getattr(resp, "headers", None)
+    raw_after = headers.get("retry-after") if headers else None
+    if raw_after is not None:
+        try:
+            parsed = float(str(raw_after).strip())
+            if parsed > 0:
+                return min(parsed, 5.0)
+        except ValueError:
+            pass
+    return float(0.2 * (2**attempt))
+
+
 async def post_json_with_retry(
     *,
     url: str,
@@ -55,7 +69,7 @@ async def post_json_with_retry(
             ) from exc
 
         if resp.status_code in _RETRYABLE_STATUS_CODES and attempt + 1 < attempts:
-            await asyncio.sleep(0.2 * (2**attempt))
+            await asyncio.sleep(_retry_delay_seconds(resp, attempt))
             continue
 
         if resp.status_code == 429:
@@ -79,7 +93,14 @@ async def post_json_with_retry(
                 status_code=502,
             )
 
-        data = resp.json()
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            raise AppError(
+                code=f"{error_code_prefix}_invalid_response",
+                message=f"{provider_label} returned malformed JSON payload.",
+                status_code=502,
+            ) from exc
         if not isinstance(data, dict):
             raise AppError(
                 code=f"{error_code_prefix}_invalid_response",
@@ -127,7 +148,9 @@ async def post_sse_json_stream(
             if resp.status_code >= 400:
                 raise AppError(
                     code="llm_provider_error",
-                    message=f"{provider_label} stream returned HTTP {resp.status_code}.",
+                    message=redact_secrets(
+                        f"{provider_label} stream returned HTTP {resp.status_code}."
+                    ),
                     status_code=502,
                 )
 

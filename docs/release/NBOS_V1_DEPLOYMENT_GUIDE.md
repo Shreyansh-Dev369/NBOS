@@ -33,8 +33,8 @@ Copy [.env.example](file:///D:/NBOS/.env.example) and set all production secrets
 | `LLM_API_KEY` | When `LLM_PROVIDER != none` | Provider API credential stored server-side only. |
 | `LLM_MODEL` | Optional (`gemini-2.5-flash`) | Default tenant chat model identifier (`^[A-Za-z0-9._:-]{2,120}$`). |
 | `EMBEDDING_PROVIDER` | Optional (`none` \| `gemini` \| `openai`) | Vector embedding provider for RAG document indexing. |
-| `EMBEDDING_API_KEY` | When `EMBEDDING_PROVIDER != none` | Embedding credential (falls back to `LLM_API_KEY` when shared provider is configured). |
-| `EMBEDDING_MODEL` | Optional (`text-embedding-004`) | Default embedding model identifier. |
+| `EMBEDDING_API_KEY` | When `EMBEDDING_PROVIDER != none` | Embedding credential (falls back to `LLM_API_KEY` only when `EMBEDDING_PROVIDER == LLM_PROVIDER`). |
+| `EMBEDDING_MODEL` | Optional (`gemini-embedding-001`) | Default embedding model identifier. |
 | `AI_MAX_UPLOAD_BYTES` | Optional (`10485760`) | Max RAG document upload size (default 10 MiB). |
 | `NEXT_PUBLIC_API_BASE_URL` | Yes (build & runtime) | Public origin of the FastAPI API reachable by user browsers. |
 | `NEXT_PUBLIC_APP_ENV` | Optional (`production`) | Environment label exposed to web client. |

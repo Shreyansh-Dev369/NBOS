@@ -12,12 +12,17 @@ import uuid
 from datetime import date, timedelta
 
 import pytest
-from httpx import AsyncClient
-from sqlalchemy import text
+from httpx import ASGITransport, AsyncClient
+from sqlalchemy import cast, select, text
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.exc import IntegrityError
 from tests.conftest import register_and_create_org
 
 from nbos.ai.providers.base import EmbeddingResponse
 from nbos.ai.registry import get_embedding_provider
+from nbos.core.config import Settings
+from nbos.db.models import AIKnowledgeChunk, CRMLead
+from nbos.main import create_app
 
 _PG_URL = os.getenv("NBOS_TEST_DATABASE_URL", "").strip()
 pytestmark = pytest.mark.skipif(
@@ -97,12 +102,13 @@ async def test_postgres_pgvector_multidim_isolation_and_concurrency(
         f"/api/v1/organizations/{org_b_id}/ai/knowledge",
         json={
             "title": "Tenant B Secret Reserve Policy",
-            "content": "Confidential SLA target for Tenant B accounts is 24 hours.",
+            "content_text": "Confidential SLA target for Tenant B accounts is 24 hours.",
             "required_permission": "ai.use",
         },
         headers=headers_b,
     )
     assert b_doc.status_code == 201, b_doc.text
+    assert b_doc.json()["status"] == "indexed"
 
     app.dependency_overrides[get_embedding_provider] = lambda: _ConfigurableDimEmbedding(
         model_name="embed-8d", dim=8, focus_index=2
@@ -111,12 +117,13 @@ async def test_postgres_pgvector_multidim_isolation_and_concurrency(
         f"/api/v1/organizations/{org_a_id}/ai/knowledge",
         json={
             "title": "Tenant A Operational SLA",
-            "content": "Enterprise SLA response window for Tenant A incidents is 4 hours.",
+            "content_text": "Enterprise SLA response window for Tenant A incidents is 4 hours.",
             "required_permission": "ai.use",
         },
         headers=headers_a,
     )
     assert a_doc.status_code == 201, a_doc.text
+    assert a_doc.json()["status"] == "indexed"
 
     # Hybrid pgvector `<=>` + tsvector retrieval succeeds despite mixed 4d & 8d rows in table
     diag = await client.post(
@@ -184,3 +191,145 @@ async def test_postgres_pgvector_multidim_isolation_and_concurrency(
         ),
     )
     assert sorted([ap1.status_code, ap2.status_code]) == [200, 409]
+
+
+async def test_postgres_lifespan_jsonb_savepoints_locking_and_pgvector_indexes(
+    client: AsyncClient,
+    db_session_factory,
+) -> None:
+    """Verify PG lifespan startup, JSONB, UUIDs, savepoints, row locking, and HNSW indexes."""
+    # 1. Verify full FastAPI lifespan startup + /health & /api/v1/health against PostgreSQL
+    pg_cfg = Settings(
+        environment="staging",
+        database_url=_PG_URL,
+        jwt_secret_key="staging-test-secret-key-at-least-thirty-two-chars",
+        cookie_secure=True,
+        cors_origins=["https://staging.nbos.example"],
+    )
+    live_app = create_app(pg_cfg)
+    async with (
+        live_app.router.lifespan_context(live_app),
+        AsyncClient(
+            transport=ASGITransport(app=live_app), base_url="https://staging.nbos.example"
+        ) as ac,
+    ):
+        h1 = await ac.get("/health")
+        h2 = await ac.get("/api/v1/health")
+        assert h1.status_code == 200 and h2.status_code == 200
+        assert h1.json()["database_connected"] is True
+        assert h1.json()["database_dialect"] == "postgresql"
+
+    # 2. Seed org, concurrent lead conversion (with_for_update), and production-dim vectors
+    org = await register_and_create_org(
+        client,
+        email="pg-ops@nbos.io",
+        full_name="PG Ops Owner",
+        org_name="PG Ops Corp",
+        org_slug="pg-ops-corp",
+        enabled_modules=["crm", "erp_core", "projects", "tasks", "finance", "ai_assistant"],
+    )
+    org_id = str(org["organization"]["id"])  # type: ignore[index]
+    headers: dict[str, str] = org["headers"]  # type: ignore[assignment]
+
+    lead = (
+        await client.post(
+            f"/api/v1/organizations/{org_id}/crm/leads",
+            json={
+                "full_name": "Marina Lockcheck",
+                "email": "marina@lockcheck.example",
+                "company_name": "Lockcheck Systems",
+                "source": "inbound",
+            },
+            headers=headers,
+        )
+    ).json()
+
+    c1, c2 = await asyncio.gather(
+        client.post(
+            f"/api/v1/organizations/{org_id}/crm/leads/{lead['id']}/convert",
+            json={"create_deal": True, "deal_title": "Lockcheck Rollout"},
+            headers=headers,
+        ),
+        client.post(
+            f"/api/v1/organizations/{org_id}/crm/leads/{lead['id']}/convert",
+            json={"create_deal": True, "deal_title": "Lockcheck Rollout"},
+            headers=headers,
+        ),
+    )
+    assert c1.status_code == 200 and c2.status_code == 200
+    assert c1.json()["erp_customer_id"] == c2.json()["erp_customer_id"]
+    assert sorted([c1.json()["already_converted"], c2.json()["already_converted"]]) == [False, True]
+
+    # 3. Store mixed production dimensions (768d, 1536d, 3072d) & retrieve via pgvector_hybrid
+    app = client._transport.app  # type: ignore[attr-defined]
+    for model_name, dim in (("gemini-768", 768), ("openai-1536", 1536), ("gemini-3072", 3072)):
+        app.dependency_overrides[get_embedding_provider] = lambda m=model_name, d=dim: (
+            _ConfigurableDimEmbedding(model_name=m, dim=d, focus_index=5)
+        )
+        up = await client.post(
+            f"/api/v1/organizations/{org_id}/ai/knowledge",
+            json={
+                "title": f"PG Spec {dim}d",
+                "content_text": f"PostgreSQL vector benchmark document for {dim} dimensions.",
+                "required_permission": "ai.use",
+            },
+            headers=headers,
+        )
+        assert up.status_code == 201, up.text
+        assert up.json()["embedding_dim"] == dim
+
+    # Query with 1536d -> must only match 1536d chunks without dimension errors
+    app.dependency_overrides[get_embedding_provider] = lambda: _ConfigurableDimEmbedding(
+        model_name="openai-1536", dim=1536, focus_index=5
+    )
+    diag = await client.post(
+        f"/api/v1/organizations/{org_id}/ai/rag/search/diagnostics",
+        json={"query": "PostgreSQL vector benchmark 1536 dimensions", "top_k": 5},
+        headers=headers,
+    )
+    assert diag.status_code == 200, diag.text
+    assert diag.json()["diagnostics"]["mode"] == "pgvector_hybrid"
+    assert len(diag.json()["chunks"]) == 1
+    assert diag.json()["chunks"][0]["document_title"] == "PG Spec 1536d"
+
+    # 4. PostgreSQL JSONB operator, savepoint recovery, rollback, & HNSW expression index
+    async with db_session_factory() as session:
+        jsonb_hit = (
+            await session.execute(
+                select(AIKnowledgeChunk).where(
+                    AIKnowledgeChunk.organization_id == uuid.UUID(org_id),
+                    AIKnowledgeChunk.embedding_dim == 1536,
+                    cast(AIKnowledgeChunk.metadata_json, JSONB).contains({"heading": ""}),
+                )
+            )
+        ).scalars().first()
+        assert jsonb_hit is not None
+        assert isinstance(jsonb_hit.id, uuid.UUID)
+
+        # Savepoint recovers from unique constraint violation without poisoning outer transaction
+        try:
+            async with session.begin_nested():
+                session.add(
+                    CRMLead(
+                        organization_id=uuid.uuid4(),  # invalid FK triggers IntegrityError
+                        full_name="Invalid FK Savepoint Test",
+                    )
+                )
+                await session.flush()
+        except IntegrityError:
+            pass
+
+        # Outer session remains usable after nested savepoint rollback
+        still_alive = (await session.execute(text("SELECT 1"))).scalar_one()
+        assert still_alive == 1
+
+        # Verify pgvector partial expression HNSW index compatibility for typed cast
+        await session.execute(
+            text(
+                "CREATE INDEX IF NOT EXISTS ix_pg_test_hnsw_1536 "
+                "ON ai_knowledge_chunks USING hnsw ((embedding::vector(1536)) vector_cosine_ops) "
+                "WHERE embedding_dim = 1536"
+            )
+        )
+        await session.execute(text("DROP INDEX IF EXISTS ix_pg_test_hnsw_1536"))
+        await session.commit()

@@ -12,8 +12,8 @@ All provider credentials live exclusively in backend environment variables (load
 | `LLM_TIMEOUT_SECONDS` | `25` | HTTP request timeout per provider request. |
 | `LLM_MAX_RETRIES` | `2` | Bounded retry count on transient 429/5xx network errors. |
 | `EMBEDDING_PROVIDER` | `none` \| `gemini` \| `openai` | Server-side embedding vector generator for RAG chunks & queries. |
-| `EMBEDDING_API_KEY` | Secret API key (falls back to `LLM_API_KEY` if blank) | Embedding provider credential. |
-| `EMBEDDING_MODEL` | e.g. `text-embedding-004`, `text-embedding-3-small` | Default embedding model. |
+| `EMBEDDING_API_KEY` | Secret API key (falls back to `LLM_API_KEY` only when `EMBEDDING_PROVIDER == LLM_PROVIDER`) | Embedding provider credential. |
+| `EMBEDDING_MODEL` | e.g. `gemini-embedding-001`, `text-embedding-3-small` | Default embedding model (`text-embedding-004` was shut down Jan 2026). |
 | `EMBEDDING_TIMEOUT_SECONDS` | `25` | Timeout for embedding API requests. |
 | `EMBEDDING_MAX_RETRIES` | `2` | Transient retry count for embedding API. |
 | `AI_MAX_UPLOAD_BYTES` | `10485760` (10 MB) | Maximum knowledge document upload size. |
@@ -28,7 +28,7 @@ All provider credentials live exclusively in backend environment variables (load
 ## 2. Explicit Unconfigured State vs. Per-Tenant Model Registry
 
 1. When `LLM_PROVIDER=none` or `LLM_API_KEY` is empty, `GET /ai/status` returns `configured: false`, and live chat/agent endpoints return HTTP `503` cleanly with zero fabricated replies.
-2. Administrators (`ai.manage` or `ai.approve`) can view and manage per-tenant model availability via `GET /ai/models` and `PUT /ai/models` (`AIModelConfig`):
+2. Administrators (`ai.manage`) can view and manage per-tenant model availability via `GET /ai/models` and `PUT /ai/models` (`AIModelConfig`):
    - Enable or disable specific chat or embedding models for their organization.
    - Select a tenant default model (within providers active on the server).
    - Inspect `cost_known` and pricing per 1M tokens — NBOS never fabricates USD spend for unpriced models (`cost_known=False`).

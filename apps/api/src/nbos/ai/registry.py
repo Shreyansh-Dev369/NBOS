@@ -34,7 +34,7 @@ _KNOWN_PRICING_PER_1M: dict[str, tuple[Decimal, Decimal]] = {
     "gemini-2.5-pro": (Decimal("1.25"), Decimal("10.00")),
     "gpt-4o-mini": (Decimal("0.15"), Decimal("0.60")),
     "gpt-4o": (Decimal("2.50"), Decimal("10.00")),
-    "text-embedding-004": (Decimal("0.00"), Decimal("0.00")),
+    "gemini-embedding-001": (Decimal("0.15"), Decimal("0.00")),
     "text-embedding-3-small": (Decimal("0.02"), Decimal("0.00")),
     "text-embedding-3-large": (Decimal("0.13"), Decimal("0.00")),
 }
@@ -110,14 +110,14 @@ CANONICAL_MODEL_CATALOG: tuple[ModelSpec, ...] = (
     ),
     ModelSpec(
         provider="gemini",
-        model_id="text-embedding-004",
+        model_id="gemini-embedding-001",
         capability="embedding",
-        display_name="Gemini Text Embedding 004",
+        display_name="Gemini Embedding 001",
         context_window=2048,
         supports_streaming=False,
         supports_tools=False,
-        embedding_dim=768,
-        input_cost_per_1m=Decimal("0.00"),
+        embedding_dim=3072,
+        input_cost_per_1m=Decimal("0.15"),
         output_cost_per_1m=Decimal("0.00"),
         cost_known=True,
     ),
@@ -226,24 +226,40 @@ def resolve_llm_provider(settings: Settings) -> LLMProvider:
     return resolve_llm_provider_for_model(settings)
 
 
+def _resolve_embedding_api_key(settings: Settings) -> str:
+    emb_prov = settings.embedding_provider.strip().lower()
+    llm_prov = settings.llm_provider.strip().lower()
+    if settings.embedding_api_key:
+        return settings.embedding_api_key
+    if emb_prov == llm_prov:
+        return settings.llm_api_key
+    return ""
+
+
 def resolve_embedding_provider(settings: Settings) -> EmbeddingProvider:
-    api_key = settings.embedding_api_key or settings.llm_api_key
+    model_id = validate_model_identifier(settings.embedding_model)
     prov = settings.embedding_provider.strip().lower()
+    api_key = _resolve_embedding_api_key(settings)
     if prov in _EXTRA_EMBEDDING_FACTORIES:
-        return _EXTRA_EMBEDDING_FACTORIES[prov](settings, settings.embedding_model)
+        return _EXTRA_EMBEDDING_FACTORIES[prov](settings, model_id)
     if prov == "gemini" and api_key:
         return GeminiEmbeddingProvider(
             api_key=api_key,
-            model=settings.embedding_model,
+            model=model_id,
             timeout_seconds=settings.embedding_timeout_seconds,
             max_retries=settings.embedding_max_retries,
         )
     if prov == "openai" and api_key:
         return OpenAIEmbeddingProvider(
             api_key=api_key,
-            model=settings.embedding_model,
+            model=model_id,
             timeout_seconds=settings.embedding_timeout_seconds,
             max_retries=settings.embedding_max_retries,
+        )
+    if prov in {"gemini", "openai"} and not api_key:
+        return UnconfiguredEmbeddingProvider(
+            f"Embedding provider '{settings.embedding_provider}' is selected, "
+            "but EMBEDDING_API_KEY is missing."
         )
     return UnconfiguredEmbeddingProvider(
         "No embedding provider configured. Set EMBEDDING_PROVIDER and API key to embed chunks."
@@ -308,9 +324,9 @@ class ModelRegistryEntry:
 
 def _is_provider_configured(settings: Settings, *, provider: str, capability: str) -> bool:
     if capability == "embedding":
-        emb_key = settings.embedding_api_key or settings.llm_api_key
-        return settings.embedding_provider == provider and bool(emb_key)
-    return settings.llm_provider == provider and bool(settings.llm_api_key)
+        emb_key = _resolve_embedding_api_key(settings)
+        return settings.embedding_provider.strip().lower() == provider and bool(emb_key)
+    return settings.llm_provider.strip().lower() == provider and bool(settings.llm_api_key)
 
 
 async def list_tenant_model_registry(

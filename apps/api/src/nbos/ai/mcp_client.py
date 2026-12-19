@@ -97,22 +97,35 @@ def _build_auth_headers(
     return {header: auth_secret.strip()}
 
 
+def _iter_leaf_exceptions(exc: BaseException) -> list[BaseException]:
+    sub = getattr(exc, "exceptions", None)
+    if isinstance(sub, (tuple, list)) and sub:
+        leaves: list[BaseException] = []
+        for child in sub:
+            if isinstance(child, BaseException):
+                leaves.extend(_iter_leaf_exceptions(child))
+        return leaves
+    return [exc]
+
+
 def _classify_mcp_exception(exc: BaseException, fallback_prefix: str) -> AppError:
-    msg = redact_secrets(str(exc))
-    low = msg.lower()
+    leaves = _iter_leaf_exceptions(exc)
+    combined = " | ".join(redact_secrets(str(item)) for item in [exc, *leaves])
+    low = combined.lower()
     if "401" in low or "403" in low or "unauthorized" in low or "forbidden" in low:
         return MCPAuthRequiredError(
             f"{fallback_prefix}: MCP server rejected authentication credentials."
         )
-    if isinstance(exc, TimeoutError):
+    if isinstance(exc, TimeoutError) or any(isinstance(item, TimeoutError) for item in leaves):
         return AppError(
             code="mcp_timeout",
             message=f"{fallback_prefix}: connection timed out.",
             status_code=504,
         )
+    detail = redact_secrets(str(leaves[0])) if leaves else redact_secrets(str(exc))
     return AppError(
         code="mcp_connection_failed",
-        message=f"{fallback_prefix}: {msg[:240] or type(exc).__name__}",
+        message=f"{fallback_prefix}: {detail[:240] or type(exc).__name__}",
         status_code=502,
     )
 

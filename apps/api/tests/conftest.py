@@ -7,6 +7,7 @@ from collections.abc import AsyncIterator
 
 import pytest
 from httpx import ASGITransport, AsyncClient
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from nbos.core.config import Settings, get_settings
@@ -39,6 +40,8 @@ def test_settings() -> Settings:
 async def db_session_factory(test_settings: Settings):
     engine, factory = create_engine_and_sessionmaker(test_settings.database_url)
     async with engine.begin() as conn:
+        if test_settings.database_url.startswith("postgresql"):
+            await conn.execute(text("CREATE EXTENSION IF NOT EXISTS vector"))
         await conn.run_sync(Base.metadata.drop_all)
         await conn.run_sync(Base.metadata.create_all)
     yield factory

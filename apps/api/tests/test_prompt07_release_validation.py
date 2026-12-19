@@ -433,7 +433,7 @@ async def test_prompt07_workflows_e_f_security_and_concurrency(
             f"/api/v1/organizations/{org_id}/ai/knowledge",
             json={
                 "title": "Board Treasury Mandate",
-                "content": "Minimum reserve threshold is 500000 USD in operating accounts.",
+                "content_text": "Minimum reserve threshold is 500000 USD in operating accounts.",
                 "required_permission": "finance.read",
             },
             headers=owner_headers,

@@ -4,7 +4,12 @@ from __future__ import annotations
 
 from collections.abc import AsyncIterator
 
-from nbos.ai.providers.base import EmbeddingResponse, LLMResponse, LLMStreamChunk
+from nbos.ai.providers.base import (
+    EmbeddingResponse,
+    LLMResponse,
+    LLMStreamChunk,
+    validate_model_identifier,
+)
 from nbos.ai.providers.http_client import post_json_with_retry, post_sse_json_stream
 from nbos.core.errors import AppError
 
@@ -21,7 +26,7 @@ class OpenAILLMProvider:
         max_retries: int = 2,
     ) -> None:
         self._api_key = api_key
-        self.model_name = model
+        self.model_name = validate_model_identifier(model)
         self._timeout_seconds = timeout_seconds
         self._max_retries = max_retries
 
@@ -126,7 +131,7 @@ class OpenAIEmbeddingProvider:
         max_retries: int = 2,
     ) -> None:
         self._api_key = api_key
-        self.model_name = model
+        self.model_name = validate_model_identifier(model)
         self._timeout_seconds = timeout_seconds
         self._max_retries = max_retries
 

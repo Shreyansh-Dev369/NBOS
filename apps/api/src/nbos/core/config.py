@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
+import json
 from functools import lru_cache
-from typing import Literal
+from typing import Annotated, Any, Literal
 
 from pydantic import Field, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 
 class Settings(BaseSettings):
@@ -37,7 +38,9 @@ class Settings(BaseSettings):
 
     cookie_secure: bool = False
     cookie_samesite: Literal["lax", "strict", "none"] = "lax"
-    cors_origins: list[str] = Field(default_factory=lambda: ["http://localhost:3000"])
+    cors_origins: Annotated[list[str], NoDecode] = Field(
+        default_factory=lambda: ["http://localhost:3000"]
+    )
     trust_proxy_headers: bool = False
 
     rate_limit_enabled: bool = True
@@ -52,7 +55,7 @@ class Settings(BaseSettings):
 
     embedding_provider: Literal["none", "gemini", "openai"] = "none"
     embedding_api_key: str = ""
-    embedding_model: str = "text-embedding-004"
+    embedding_model: str = "gemini-embedding-001"
     embedding_timeout_seconds: float = 25.0
     embedding_max_retries: int = 2
 
@@ -62,6 +65,22 @@ class Settings(BaseSettings):
     ai_rag_top_k: int = 5
     ai_rag_min_similarity: float = 0.20
     ai_chat_rate_limit_per_minute: int = 30
+
+    @field_validator("cors_origins", mode="before")
+    @classmethod
+    def parse_cors_origins(cls, value: Any) -> list[str]:
+        if isinstance(value, list):
+            return [str(v).strip() for v in value if str(v).strip()]
+        if isinstance(value, str):
+            raw = value.strip()
+            if not raw:
+                return []
+            if raw.startswith("["):
+                parsed = json.loads(raw)
+                if isinstance(parsed, list):
+                    return [str(v).strip() for v in parsed if str(v).strip()]
+            return [part.strip() for part in raw.split(",") if part.strip()]
+        raise ValueError("CORS_ORIGINS must be a JSON array or comma-separated origin list.")
 
     @field_validator("jwt_secret_key")
     @classmethod

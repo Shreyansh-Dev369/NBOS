@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 from logging.config import fileConfig
 
+import sqlalchemy as sa
 from alembic import context
 from sqlalchemy import pool
 from sqlalchemy.engine import Connection
@@ -27,6 +28,14 @@ def get_database_url() -> str:
     return get_settings().database_url
 
 
+def _ensure_wide_version_column() -> None:
+    """Support descriptive Alembic revision IDs longer than Alembic's 32-char default."""
+    mig_ctx = context.get_context()
+    version_table = getattr(mig_ctx, "_version", None)
+    if version_table is not None and "version_num" in version_table.c:
+        version_table.c.version_num.type = sa.String(64)
+
+
 def run_migrations_offline() -> None:
     url = get_database_url()
     context.configure(
@@ -35,13 +44,27 @@ def run_migrations_offline() -> None:
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
     )
+    _ensure_wide_version_column()
     with context.begin_transaction():
         context.run_migrations()
 
 
 def do_run_migrations(connection: Connection) -> None:
     context.configure(connection=connection, target_metadata=target_metadata)
+    _ensure_wide_version_column()
     with context.begin_transaction():
+        if connection.dialect.name == "postgresql":
+            connection.execute(
+                sa.text(
+                    "CREATE TABLE IF NOT EXISTS alembic_version ("
+                    "version_num VARCHAR(64) NOT NULL, "
+                    "CONSTRAINT alembic_version_pkc PRIMARY KEY (version_num)"
+                    ")"
+                )
+            )
+            connection.execute(
+                sa.text("ALTER TABLE alembic_version ALTER COLUMN version_num TYPE VARCHAR(64)")
+            )
         context.run_migrations()
 
 
