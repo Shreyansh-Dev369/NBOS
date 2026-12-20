@@ -31,6 +31,7 @@ from nbos.schemas.organization import (
     OrganizationCreate,
     OrganizationUpdate,
     RoleCreate,
+    RoleUpdate,
 )
 from nbos.services.audit_service import record_audit_event
 from nbos.services.catalog_seed import ensure_catalog_seeded
@@ -177,9 +178,7 @@ async def create_organization(
 
 async def get_organization(session: AsyncSession, *, tenant: TenantContext) -> Organization:
     org = (
-        await session.execute(
-            select(Organization).where(Organization.id == tenant.organization_id)
-        )
+        await session.execute(select(Organization).where(Organization.id == tenant.organization_id))
     ).scalar_one_or_none()
     if org is None:
         raise NotFoundError("Organization was not found.")
@@ -311,9 +310,7 @@ async def update_member(
         raise NotFoundError("Member was not found in this organization.")
 
     if membership.role.slug == "owner" and tenant.role_slug != "owner":
-        raise AuthorizationError(
-            "Only an Organization Owner can modify an Owner membership."
-        )
+        raise AuthorizationError("Only an Organization Owner can modify an Owner membership.")
 
     new_role: Role | None = None
     if payload.role_id is not None:
@@ -324,7 +321,9 @@ async def update_member(
                     Role.id == payload.role_id,
                     Role.organization_id == tenant.organization_id,
                 )
-                .options(selectinload(Role.role_permissions).selectinload(RolePermission.permission))
+                .options(
+                    selectinload(Role.role_permissions).selectinload(RolePermission.permission)
+                )
             )
         ).scalar_one_or_none()
         if new_role is None:
@@ -333,8 +332,7 @@ async def update_member(
 
     # Guard against removing or suspending the final active owner
     if membership.role.slug == "owner" and (
-        (payload.status == "suspended")
-        or (new_role is not None and new_role.slug != "owner")
+        (payload.status == "suspended") or (new_role is not None and new_role.slug != "owner")
     ):
         owner_count_stmt = (
             select(func.count(Membership.id))
@@ -347,9 +345,7 @@ async def update_member(
         )
         owner_count = int((await session.execute(owner_count_stmt)).scalar_one())
         if owner_count <= 1:
-            raise ConflictError(
-                "Cannot demote or suspend the sole active Organization Owner."
-            )
+            raise ConflictError("Cannot demote or suspend the sole active Organization Owner.")
 
     if new_role is not None:
         membership.role_id = new_role.id
@@ -400,8 +396,7 @@ async def create_custom_role(
         escalated = sorted(set(payload.permissions) - set(tenant.permissions))
         if escalated:
             raise AuthorizationError(
-                "Cannot create a role with permissions you do not hold: "
-                + ", ".join(escalated)
+                "Cannot create a role with permissions you do not hold: " + ", ".join(escalated)
             )
 
     existing = (
@@ -446,6 +441,105 @@ async def create_custom_role(
         .options(selectinload(Role.role_permissions).selectinload(RolePermission.permission))
     )
     return (await session.execute(stmt)).scalar_one()
+
+
+async def update_custom_role(
+    session: AsyncSession,
+    *,
+    tenant: TenantContext,
+    role_id: uuid.UUID,
+    payload: RoleUpdate,
+    ip_address: str,
+) -> Role:
+    stmt = (
+        select(Role)
+        .where(Role.id == role_id, Role.organization_id == tenant.organization_id)
+        .options(selectinload(Role.role_permissions).selectinload(RolePermission.permission))
+    )
+    role = (await session.execute(stmt)).scalar_one_or_none()
+    if role is None:
+        raise NotFoundError("Role was not found in this organization.")
+    if role.is_system:
+        raise ConflictError(
+            "System roles cannot be modified directly. Create a custom role instead."
+        )
+
+    if payload.name is not None:
+        role.name = payload.name.strip()
+    if payload.description is not None:
+        role.description = payload.description.strip()
+    if payload.permissions is not None:
+        invalid = [p for p in payload.permissions if p not in VALID_PERMISSION_CODES]
+        if invalid:
+            raise ValidationError(f"Unknown permission code(s): {', '.join(invalid)}")
+        if tenant.role_slug != "owner":
+            escalated = sorted(set(payload.permissions) - set(tenant.permissions))
+            if escalated:
+                raise AuthorizationError(
+                    "Cannot grant permissions you do not hold: " + ", ".join(escalated)
+                )
+        perms_by_code = await ensure_catalog_seeded(session)
+        for existing_rp in list(role.role_permissions):
+            await session.delete(existing_rp)
+        await session.flush()
+        for code in sorted(set(payload.permissions)):
+            session.add(RolePermission(role_id=role.id, permission_id=perms_by_code[code].id))
+
+    await record_audit_event(
+        session,
+        action="role.update",
+        entity_type="role",
+        entity_id=str(role.id),
+        organization_id=tenant.organization_id,
+        actor_user_id=tenant.user_id,
+        ip_address=ip_address,
+        metadata={"slug": role.slug},
+    )
+    await session.commit()
+    return (await session.execute(stmt)).scalar_one()
+
+
+async def sync_system_roles_for_org(
+    session: AsyncSession,
+    *,
+    organization_id: uuid.UUID,
+) -> None:
+    """Idempotently ensure system roles contain all canonical permissions for their tier."""
+    perms_by_code = await ensure_catalog_seeded(session)
+    roles = (
+        (
+            await session.execute(
+                select(Role)
+                .where(Role.organization_id == organization_id, Role.is_system.is_(True))
+                .options(
+                    selectinload(Role.role_permissions).selectinload(RolePermission.permission)
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    by_slug = {r.slug: r for r in roles}
+    for slug, spec in SYSTEM_ROLE_DEFINITIONS.items():
+        role = by_slug.get(slug)
+        if role is None:
+            role = Role(
+                organization_id=organization_id,
+                slug=slug,
+                name=str(spec["name"]),
+                description=str(spec["description"]),
+                is_system=True,
+            )
+            session.add(role)
+            await session.flush()
+            existing_codes: set[str] = set()
+        else:
+            existing_codes = {rp.permission.code for rp in role.role_permissions if rp.permission}
+        raw_perms = spec["permissions"]
+        desired = set(raw_perms) if isinstance(raw_perms, (tuple, list, set, frozenset)) else set()
+        for code in sorted(desired - existing_codes):
+            session.add(RolePermission(role_id=role.id, permission_id=perms_by_code[code].id))
+    await session.flush()
 
 
 async def create_invitation(
@@ -516,9 +610,7 @@ async def create_invitation(
     return loaded, raw_token
 
 
-async def list_invitations(
-    session: AsyncSession, *, tenant: TenantContext
-) -> list[Invitation]:
+async def list_invitations(session: AsyncSession, *, tenant: TenantContext) -> list[Invitation]:
     stmt = (
         select(Invitation)
         .where(Invitation.organization_id == tenant.organization_id)
@@ -553,9 +645,7 @@ async def accept_invitation(
         await session.commit()
         raise ValidationError("Invitation has expired.")
     if invitation.email.lower() != user.email.lower():
-        raise ValidationError(
-            "Signed-in account email does not match the invited email address."
-        )
+        raise ValidationError("Signed-in account email does not match the invited email address.")
 
     existing_member = (
         await session.execute(

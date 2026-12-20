@@ -13,9 +13,17 @@ import { useAuth } from "@/lib/auth-context";
 import { useAsyncResource } from "@/lib/use-async-resource";
 import type { PermissionRead, RoleRead } from "@/lib/types";
 
+interface RoleTemplateItem {
+  slug: string;
+  name: string;
+  description: string;
+  permissions: string[];
+}
+
 interface RolesBundle {
   roles: RoleRead[];
   catalog: PermissionRead[];
+  templates: RoleTemplateItem[];
 }
 
 export default function RolesPage() {
@@ -36,13 +44,14 @@ function RolesPageInner() {
 
   const { data, loading, error, reload, setData } = useAsyncResource<RolesBundle>(
     async () => {
-      const [rData, pData] = await Promise.all([
+      const [rData, pData, tData] = await Promise.all([
         apiFetch<RoleRead[]>(`/api/v1/organizations/${orgId}/roles`),
         apiFetch<PermissionRead[]>("/api/v1/permissions"),
+        apiFetch<RoleTemplateItem[]>("/api/v1/role-templates"),
       ]);
-      return { roles: rData, catalog: pData };
+      return { roles: rData, catalog: pData, templates: tData };
     },
-    { roles: [], catalog: [] },
+    { roles: [], catalog: [], templates: [] },
     Boolean(orgId),
     [orgId]
   );
@@ -53,6 +62,29 @@ function RolesPageInner() {
   const [description, setDescription] = useState("");
   const [selectedPerms, setSelectedPerms] = useState<string[]>(["org.read"]);
   const [creating, setCreating] = useState(false);
+  const [instantiating, setInstantiating] = useState<string | null>(null);
+
+  const onCreateFromTemplate = async (tpl: RoleTemplateItem) => {
+    if (!orgId) return;
+    setInstantiating(tpl.slug);
+    setMutationError(null);
+    try {
+      const created = await apiFetch<RoleRead>(
+        `/api/v1/organizations/${orgId}/roles/from-template`,
+        {
+          method: "POST",
+          body: JSON.stringify({ template_slug: tpl.slug }),
+        }
+      );
+      setData((prev) => ({ ...prev, roles: [...prev.roles, created] }));
+    } catch (err) {
+      setMutationError(
+        err instanceof ApiClientError ? err.message : "Failed to instantiate role template."
+      );
+    } finally {
+      setInstantiating(null);
+    }
+  };
 
   const togglePerm = (code: string) => {
     setSelectedPerms((prev) =>
@@ -139,6 +171,44 @@ function RolesPageInner() {
               </div>
             ))}
           </div>
+        )}
+
+        {hasPermission("roles.manage") && data.templates.length > 0 && (
+          <PagePanel
+            title="Configurable V2 Role Templates"
+            subtitle="Instantiate editable organization roles pre-configured for enterprise operations modules. Templates never restrict later customization."
+          >
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {data.templates.map((tpl) => {
+                const alreadyExists = data.roles.some((r) => r.slug === tpl.slug);
+                return (
+                  <div
+                    key={tpl.slug}
+                    className="flex flex-col justify-between gap-3 rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-bg-canvas)]/50 p-3.5"
+                  >
+                    <div>
+                      <div className="flex items-center justify-between gap-2">
+                        <p className="text-xs font-bold">{tpl.name}</p>
+                        <Badge tone="neutral">{tpl.permissions.length} perms</Badge>
+                      </div>
+                      <p className="mt-1 text-[11px] leading-relaxed text-[var(--nbos-ink-muted)]">
+                        {tpl.description}
+                      </p>
+                    </div>
+                    <Button
+                      size="sm"
+                      variant={alreadyExists ? "ghost" : "secondary"}
+                      disabled={alreadyExists}
+                      loading={instantiating === tpl.slug}
+                      onClick={() => void onCreateFromTemplate(tpl)}
+                    >
+                      {alreadyExists ? "Added to workspace" : "Create from template"}
+                    </Button>
+                  </div>
+                );
+              })}
+            </div>
+          </PagePanel>
         )}
 
         {hasPermission("roles.manage") && data.catalog.length > 0 && (

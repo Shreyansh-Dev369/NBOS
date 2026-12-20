@@ -49,9 +49,9 @@ class _TaskCreateToolArgs(BaseModel):
 
 class _TaskUpdateToolArgs(BaseModel):
     task_id: str = Field(min_length=32, max_length=64)
-    status: Literal[
-        "todo", "in_progress", "in_review", "blocked", "completed", "cancelled"
-    ] | None = None
+    status: (
+        Literal["todo", "in_progress", "in_review", "blocked", "completed", "cancelled"] | None
+    ) = None
     priority: Literal["low", "medium", "high", "urgent"] | None = None
     assignee_user_id: str | None = None
     due_at: str | None = None
@@ -344,6 +344,79 @@ INTERNAL_TOOL_REGISTRY: tuple[RegisteredTool, ...] = (
         requires_approval=True,
         idempotent=True,
         input_model=_DraftInvoiceToolArgs,
+    ),
+    # ---- V2 Read-Only Intelligence Tools (No payroll execution; no sensitive HR PII!) ----
+    RegisteredTool(
+        tool_id="get_hrms_summary",
+        name="HRMS Summary (Non-Sensitive)",
+        description=(
+            "Headcount, attendance, leave, and recruitment counts without personal PII or salary."
+        ),
+        risk_level="read_only",
+        required_modules=("hrms",),
+        required_permission="hr.employees.read",
+        requires_approval=False,
+        idempotent=True,
+        input_model=_EmptyArgs,
+    ),
+    RegisteredTool(
+        tool_id="get_inventory_insights",
+        name="Inventory Health Insights",
+        description="SKU stock levels, available/reserved/damaged counts, and low-stock alerts.",
+        risk_level="read_only",
+        required_modules=("inventory",),
+        required_permission="inventory.read",
+        requires_approval=False,
+        idempotent=True,
+        input_model=_EmptyArgs,
+    ),
+    RegisteredTool(
+        tool_id="get_procurement_summary",
+        name="Procurement & Supplier Risk Summary",
+        description=(
+            "Supplier performance, open/delayed POs, and spend derived strictly from DB rows."
+        ),
+        risk_level="read_only",
+        required_modules=("procurement",),
+        required_permission="procurement.read",
+        requires_approval=False,
+        idempotent=True,
+        input_model=_EmptyArgs,
+    ),
+    RegisteredTool(
+        tool_id="get_helpdesk_summary",
+        name="Helpdesk Support Summary",
+        description=(
+            "Support ticket counts, escalations, and resolution metrics (no internal notes)."
+        ),
+        risk_level="read_only",
+        required_modules=("helpdesk",),
+        required_permission="helpdesk.read",
+        requires_approval=False,
+        idempotent=True,
+        input_model=_EmptyArgs,
+    ),
+    RegisteredTool(
+        tool_id="get_marketing_summary",
+        name="Marketing Campaign Summary",
+        description="Campaign budgets, recorded expenses, and CRM lead attribution metrics.",
+        risk_level="read_only",
+        required_modules=("marketing",),
+        required_permission="marketing.read",
+        requires_approval=False,
+        idempotent=True,
+        input_model=_EmptyArgs,
+    ),
+    RegisteredTool(
+        tool_id="get_bi_executive_summary",
+        name="Executive BI Summary",
+        description="Permission-aware cross-module BI metrics across enabled modules.",
+        risk_level="read_only",
+        required_modules=("bi",),
+        required_permission="bi.read",
+        requires_approval=False,
+        idempotent=True,
+        input_model=_EmptyArgs,
     ),
 )
 

@@ -456,9 +456,9 @@ describe("Prompt 03 — AppShell, Workspace Switcher, Global Search, Notificatio
       </AppShell>
     );
 
-    // Breadcrumb + honest Planned badge for Reports
+    // Breadcrumb present; V1 Planned Reports placeholder replaced by configurable BI module
     expect(screen.getByRole("navigation", { name: "Breadcrumb" })).toBeInTheDocument();
-    expect(screen.getByText("Planned")).toBeInTheDocument();
+    expect(screen.queryByText("Planned")).not.toBeInTheDocument();
 
     // Persist sidebar collapse
     fireEvent.click(screen.getByRole("button", { name: "Collapse sidebar" }));

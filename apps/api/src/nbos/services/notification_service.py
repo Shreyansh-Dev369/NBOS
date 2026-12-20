@@ -50,6 +50,16 @@ _NOTIFICATION_CATEGORY_MODULE: dict[str, str] = {
     "ai_draft": "ai_assistant",
     "ai_action": "ai_assistant",
     "workflow": "ai_assistant",
+    "hrms": "hrms",
+    "hr": "hrms",
+    "payroll": "payroll",
+    "inventory": "inventory",
+    "warehouse": "warehouse",
+    "procurement": "procurement",
+    "supply_chain": "supply_chain",
+    "marketing": "marketing",
+    "helpdesk": "helpdesk",
+    "bi": "bi",
 }
 
 
@@ -122,9 +132,13 @@ async def mark_all_notifications_read(
     ).scalars().all()
     updated = 0
     for row in rows:
-        if not row.required_permission or row.required_permission in tenant.permissions:
-            row.read_at = now
-            updated += 1
+        if row.required_permission and row.required_permission not in tenant.permissions:
+            continue
+        req_mod = _NOTIFICATION_CATEGORY_MODULE.get(row.category)
+        if req_mod and req_mod not in tenant.enabled_modules:
+            continue
+        row.read_at = now
+        updated += 1
     if updated > 0:
         await session.flush()
     return updated

@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from nbos.db.repository import TenantContext
 from nbos.schemas.ai import AICitationRead, AIToolCallSummary
+from nbos.services.bi_service import get_bi_executive_report
 from nbos.services.crm_service import get_crm_analytics, list_deals, list_leads
 from nbos.services.dashboard_service import get_dashboard_summary
 from nbos.services.erp_service import get_erp_summary, list_customers, list_products, list_sales
@@ -25,6 +26,10 @@ from nbos.services.finance_service import (
     list_invoices,
     list_transactions,
 )
+from nbos.services.hrms_service import get_hrms_summary
+from nbos.services.inventory_service import get_inventory_summary
+from nbos.services.marketing_helpdesk_service import get_helpdesk_summary, get_marketing_summary
+from nbos.services.procurement_service import get_supply_chain_overview, list_supplier_profiles
 from nbos.services.project_service import get_project_overview, list_projects
 from nbos.services.task_service import list_tasks
 
@@ -65,8 +70,7 @@ def select_relevant_domains(question: str) -> set[str]:
     if any(w in q for w in ("project", "milestone", "behind", "deadline", "delivery")):
         domains.add("projects")
     if any(
-        w in q
-        for w in ("product", "sku", "vendor", "customer", "stock", "erp", "purchase", "sale")
+        w in q for w in ("product", "sku", "vendor", "customer", "stock", "erp", "purchase", "sale")
     ):
         domains.add("erp")
     if any(
@@ -74,6 +78,21 @@ def select_relevant_domains(question: str) -> set[str]:
         for w in ("summary", "overview", "business", "kpi", "performance", "health", "this month")
     ):
         domains.add("dashboard")
+    if any(w in q for w in ("employee", "hr", "hrms", "attendance", "leave", "recruit", "hiring")):
+        domains.add("hrms")
+    if any(w in q for w in ("inventory", "warehouse", "reorder", "damaged", "reserved", "stock")):
+        domains.add("inventory")
+    if any(
+        w in q
+        for w in ("procurement", "supplier", "vendor", "po", "purchase order", "supply chain")
+    ):
+        domains.add("procurement")
+    if any(w in q for w in ("campaign", "marketing", "attribution", "segment")):
+        domains.add("marketing")
+    if any(w in q for w in ("ticket", "helpdesk", "support", "sla", "escalat")):
+        domains.add("helpdesk")
+    if any(w in q for w in ("executive", "bi ", "analytics", "report")):
+        domains.add("bi")
     if not domains:
         domains.add("dashboard")
     return domains
@@ -121,9 +140,7 @@ async def gather_authorized_business_context(
             restricted.append(f"Module '{module_code}' is disabled for this organization.")
             return False
         if perm not in tenant.permissions:
-            restricted.append(
-                f"Access denied to {module_code} data (missing '{perm}' permission)."
-            )
+            restricted.append(f"Access denied to {module_code} data (missing '{perm}' permission).")
             return False
         return True
 
@@ -222,8 +239,7 @@ async def gather_authorized_business_context(
                     tool_name="get_finance_intelligence",
                     status="ok",
                     summary=(
-                        f"Retrieved {total_invs} invoices, AR aging, "
-                        f"and {total_txs} transactions"
+                        f"Retrieved {total_invs} invoices, AR aging, and {total_txs} transactions"
                     ),
                     record_count=len(invs) + len(txs),
                 )
@@ -268,8 +284,7 @@ async def gather_authorized_business_context(
                         module_or_collection="finance",
                         section=inv.status,
                         excerpt=(
-                            f"Total {inv.currency} {inv.total_amount} · "
-                            f"Balance {inv.balance_due}"
+                            f"Total {inv.currency} {inv.total_amount} · Balance {inv.balance_due}"
                         ),
                     )
                 )
@@ -305,10 +320,7 @@ async def gather_authorized_business_context(
                 }
                 for p in prods
             ]
-            cust_items = [
-                {"id": str(c.id), "name": c.name, "code": c.customer_code}
-                for c in custs
-            ]
+            cust_items = [{"id": str(c.id), "name": c.name, "code": c.customer_code} for c in custs]
             sale_items = [
                 {
                     "ref": s.reference_number,
@@ -403,9 +415,7 @@ async def gather_authorized_business_context(
             overview = await get_project_overview(
                 session, tenant=tenant, date_from=d_from, date_to=d_to
             )
-            projs, total_projs = await list_projects(
-                session, tenant=tenant, limit=15, offset=0
-            )
+            projs, total_projs = await list_projects(session, tenant=tenant, limit=15, offset=0)
             calls.append(
                 AIToolCallSummary(
                     tool_name="get_projects_intelligence",
@@ -451,6 +461,98 @@ async def gather_authorized_business_context(
                     summary="Projects disabled or missing projects.read permission",
                 )
             )
+
+    # V2 Read-Only Domains (strictly non-sensitive; NEVER includes payroll or HR PII!)
+    if "hrms" in domains and _has_access("hrms", "hr.employees.read"):
+        hs = await get_hrms_summary(session, tenant=tenant)
+        calls.append(
+            AIToolCallSummary(
+                tool_name="get_hrms_summary",
+                status="ok",
+                summary="Retrieved non-sensitive HRMS headcount, attendance, and leave counts",
+                record_count=hs.total_employees,
+            )
+        )
+        sections.append(f"[hrms_non_sensitive]\n{hs.model_dump_json()}")
+
+    if "inventory" in domains and _has_access("inventory", "inventory.read"):
+        ins = await get_inventory_summary(session, tenant=tenant)
+        calls.append(
+            AIToolCallSummary(
+                tool_name="get_inventory_insights",
+                status="ok",
+                summary="Retrieved live inventory stock health and low-stock count",
+                record_count=ins.tracked_skus,
+            )
+        )
+        sections.append(f"[inventory]\n{ins.model_dump_json()}")
+
+    if "procurement" in domains and _has_access("procurement", "procurement.read"):
+        sups = await list_supplier_profiles(session, tenant=tenant)
+        sc = (
+            await get_supply_chain_overview(session, tenant=tenant)
+            if _has_access("supply_chain", "supply_chain.read")
+            else None
+        )
+        calls.append(
+            AIToolCallSummary(
+                tool_name="get_procurement_summary",
+                status="ok",
+                summary=f"Retrieved {len(sups)} supplier performance records from live DB",
+                record_count=len(sups),
+            )
+        )
+        risk_suppliers = [
+            {
+                "vendor_code": s.vendor_code,
+                "vendor_name": s.vendor_name,
+                "delayed_pos": s.delayed_purchase_orders,
+                "returns": s.return_count,
+                "total_spend": str(s.total_spend),
+            }
+            for s in sups
+        ]
+        sections.append(
+            f"[procurement_and_suppliers]\nSuppliers: {risk_suppliers}\n"
+            + (f"Supply Chain: {sc.model_dump_json()}" if sc else "")
+        )
+
+    if "marketing" in domains and _has_access("marketing", "marketing.read"):
+        ms = await get_marketing_summary(session, tenant=tenant)
+        calls.append(
+            AIToolCallSummary(
+                tool_name="get_marketing_summary",
+                status="ok",
+                summary="Retrieved live campaign budgets, expenses, and CRM attribution",
+                record_count=ms.total_campaigns,
+            )
+        )
+        sections.append(f"[marketing]\n{ms.model_dump_json()}")
+
+    if "helpdesk" in domains and _has_access("helpdesk", "helpdesk.read"):
+        hds = await get_helpdesk_summary(session, tenant=tenant)
+        calls.append(
+            AIToolCallSummary(
+                tool_name="get_helpdesk_summary",
+                status="ok",
+                summary="Retrieved ticket counts and resolution metrics (internal notes excluded)",
+                record_count=hds.total_tickets,
+            )
+        )
+        sections.append(f"[helpdesk]\n{hds.model_dump_json()}")
+
+    if "bi" in domains and _has_access("bi", "bi.read"):
+        bi_report = await get_bi_executive_report(session, tenant=tenant)
+        # Never inject payroll summary into general AI assistant context!
+        bi_safe = {k: v for k, v in bi_report.items() if k != "payroll"}
+        calls.append(
+            AIToolCallSummary(
+                tool_name="get_bi_executive_summary",
+                status="ok",
+                summary="Retrieved permission-aware cross-module BI metrics (payroll excluded)",
+            )
+        )
+        sections.append(f"[bi_executive]\n{bi_safe}")
 
     return ToolExecutionBundle(
         context_sections=sections,

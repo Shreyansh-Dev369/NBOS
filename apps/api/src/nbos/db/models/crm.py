@@ -158,6 +158,12 @@ class CRMLead(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     company_name: Mapped[str] = mapped_column(String(180), default="", nullable=False)
     job_title: Mapped[str] = mapped_column(String(120), default="", nullable=False)
     source: Mapped[str] = mapped_column(String(48), default="inbound", nullable=False)
+    source_campaign_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("marketing_campaigns.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     status: Mapped[str] = mapped_column(String(24), default="new", nullable=False)
     owner_user_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),

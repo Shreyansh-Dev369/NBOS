@@ -59,6 +59,29 @@ class RoleCreate(BaseModel):
     permissions: list[str] = Field(min_length=1)
 
 
+class RoleTemplateRead(BaseModel):
+    slug: str
+    name: str
+    description: str
+    permissions: list[str]
+
+
+class RoleFromTemplateCreate(BaseModel):
+    template_slug: str = Field(min_length=2, max_length=64)
+    slug: str | None = Field(
+        default=None, min_length=2, max_length=64, pattern=r"^[a-z0-9]+(?:-[a-z0-9]+)*$"
+    )
+    name: str | None = Field(default=None, min_length=2, max_length=100)
+    extra_permissions: list[str] = Field(default_factory=list)
+    excluded_permissions: list[str] = Field(default_factory=list)
+
+
+class RoleUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=100)
+    description: str | None = Field(default=None, max_length=255)
+    permissions: list[str] | None = Field(default=None, min_length=1)
+
+
 class MemberRead(BaseModel):
     membership_id: uuid.UUID
     user_id: uuid.UUID

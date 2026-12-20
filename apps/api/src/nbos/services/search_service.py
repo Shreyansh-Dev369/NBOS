@@ -19,9 +19,15 @@ from nbos.db.models import (
     FinanceInvoice,
     FinancePayment,
     FinanceTransaction,
+    HelpdeskTicket,
+    HREmployee,
+    HRJobOpening,
+    MarketingCampaign,
     Project,
     ProjectMilestone,
+    PurchaseOrder,
     Task,
+    Warehouse,
 )
 from nbos.db.repository import TenantContext
 from nbos.schemas.search import GlobalSearchResponse, SearchResultGroup, SearchResultItem
@@ -57,13 +63,17 @@ async def global_workspace_search(
         if task_vis is not None:
             task_filters.append(task_vis)
         task_rows = (
-            await session.execute(
-                select(Task)
-                .where(*task_filters)
-                .order_by(Task.updated_at.desc())
-                .limit(limit_per_group)
+            (
+                await session.execute(
+                    select(Task)
+                    .where(*task_filters)
+                    .order_by(Task.updated_at.desc())
+                    .limit(limit_per_group)
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         if task_rows:
             groups.append(
                 SearchResultGroup(
@@ -120,14 +130,18 @@ async def global_workspace_search(
             )
             ms_filters.append(ProjectMilestone.project_id.in_(accessible_ids_sub))
         ms_rows = (
-            await session.execute(
-                select(ProjectMilestone)
-                .where(*ms_filters)
-                .options(selectinload(ProjectMilestone.project))
-                .order_by(ProjectMilestone.due_date.asc().nullslast())
-                .limit(limit_per_group)
+            (
+                await session.execute(
+                    select(ProjectMilestone)
+                    .where(*ms_filters)
+                    .options(selectinload(ProjectMilestone.project))
+                    .order_by(ProjectMilestone.due_date.asc().nullslast())
+                    .limit(limit_per_group)
+                )
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         for ms in ms_rows:
             proj_label = (
                 f"{ms.project.code} — {ms.project.name}"
@@ -159,21 +173,25 @@ async def global_workspace_search(
         crm_items: list[SearchResultItem] = []
 
         lead_rows = (
-            await session.execute(
-                select(CRMLead)
-                .where(
-                    CRMLead.organization_id == tenant.organization_id,
-                    CRMLead.is_archived.is_(False),
-                    or_(
-                        CRMLead.full_name.ilike(pattern, escape="\\"),
-                        CRMLead.email.ilike(pattern, escape="\\"),
-                        CRMLead.company_name.ilike(pattern, escape="\\"),
-                    ),
+            (
+                await session.execute(
+                    select(CRMLead)
+                    .where(
+                        CRMLead.organization_id == tenant.organization_id,
+                        CRMLead.is_archived.is_(False),
+                        or_(
+                            CRMLead.full_name.ilike(pattern, escape="\\"),
+                            CRMLead.email.ilike(pattern, escape="\\"),
+                            CRMLead.company_name.ilike(pattern, escape="\\"),
+                        ),
+                    )
+                    .order_by(CRMLead.updated_at.desc())
+                    .limit(limit_per_group)
                 )
-                .order_by(CRMLead.updated_at.desc())
-                .limit(limit_per_group)
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         for lead in lead_rows:
             crm_items.append(
                 SearchResultItem(
@@ -188,17 +206,21 @@ async def global_workspace_search(
             )
 
         deal_rows = (
-            await session.execute(
-                select(CRMDeal)
-                .where(
-                    CRMDeal.organization_id == tenant.organization_id,
-                    CRMDeal.title.ilike(pattern, escape="\\"),
+            (
+                await session.execute(
+                    select(CRMDeal)
+                    .where(
+                        CRMDeal.organization_id == tenant.organization_id,
+                        CRMDeal.title.ilike(pattern, escape="\\"),
+                    )
+                    .options(selectinload(CRMDeal.stage), selectinload(CRMDeal.company))
+                    .order_by(CRMDeal.updated_at.desc())
+                    .limit(limit_per_group)
                 )
-                .options(selectinload(CRMDeal.stage), selectinload(CRMDeal.company))
-                .order_by(CRMDeal.updated_at.desc())
-                .limit(limit_per_group)
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         for deal in deal_rows:
             crm_items.append(
                 SearchResultItem(
@@ -216,29 +238,31 @@ async def global_workspace_search(
             )
 
         contact_rows = (
-            await session.execute(
-                select(CRMContact)
-                .where(
-                    CRMContact.organization_id == tenant.organization_id,
-                    or_(
-                        CRMContact.first_name.ilike(pattern, escape="\\"),
-                        CRMContact.last_name.ilike(pattern, escape="\\"),
-                        CRMContact.email.ilike(pattern, escape="\\"),
-                        func.concat(CRMContact.first_name, " ", CRMContact.last_name).ilike(
-                            pattern, escape="\\"
+            (
+                await session.execute(
+                    select(CRMContact)
+                    .where(
+                        CRMContact.organization_id == tenant.organization_id,
+                        or_(
+                            CRMContact.first_name.ilike(pattern, escape="\\"),
+                            CRMContact.last_name.ilike(pattern, escape="\\"),
+                            CRMContact.email.ilike(pattern, escape="\\"),
+                            func.concat(CRMContact.first_name, " ", CRMContact.last_name).ilike(
+                                pattern, escape="\\"
+                            ),
                         ),
-                    ),
+                    )
+                    .options(selectinload(CRMContact.company))
+                    .order_by(CRMContact.updated_at.desc())
+                    .limit(limit_per_group)
                 )
-                .options(selectinload(CRMContact.company))
-                .order_by(CRMContact.updated_at.desc())
-                .limit(limit_per_group)
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         for contact in contact_rows:
             full = f"{contact.first_name} {contact.last_name}".strip()
-            fallback_sub = (
-                contact.company.name if contact.company else "CRM Contact"
-            )
+            fallback_sub = contact.company.name if contact.company else "CRM Contact"
             crm_items.append(
                 SearchResultItem(
                     id=str(contact.id),
@@ -252,19 +276,23 @@ async def global_workspace_search(
             )
 
         company_rows = (
-            await session.execute(
-                select(CRMCompany)
-                .where(
-                    CRMCompany.organization_id == tenant.organization_id,
-                    or_(
-                        CRMCompany.name.ilike(pattern, escape="\\"),
-                        CRMCompany.industry.ilike(pattern, escape="\\"),
-                    ),
+            (
+                await session.execute(
+                    select(CRMCompany)
+                    .where(
+                        CRMCompany.organization_id == tenant.organization_id,
+                        or_(
+                            CRMCompany.name.ilike(pattern, escape="\\"),
+                            CRMCompany.industry.ilike(pattern, escape="\\"),
+                        ),
+                    )
+                    .order_by(CRMCompany.updated_at.desc())
+                    .limit(limit_per_group)
                 )
-                .order_by(CRMCompany.updated_at.desc())
-                .limit(limit_per_group)
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         for company in company_rows:
             crm_items.append(
                 SearchResultItem(
@@ -292,21 +320,25 @@ async def global_workspace_search(
         erp_items: list[SearchResultItem] = []
 
         cust_rows = (
-            await session.execute(
-                select(ERPCustomer)
-                .where(
-                    ERPCustomer.organization_id == tenant.organization_id,
-                    or_(
-                        ERPCustomer.name.ilike(pattern, escape="\\"),
-                        ERPCustomer.customer_code.ilike(pattern, escape="\\"),
-                        ERPCustomer.company_name.ilike(pattern, escape="\\"),
-                        ERPCustomer.email.ilike(pattern, escape="\\"),
-                    ),
+            (
+                await session.execute(
+                    select(ERPCustomer)
+                    .where(
+                        ERPCustomer.organization_id == tenant.organization_id,
+                        or_(
+                            ERPCustomer.name.ilike(pattern, escape="\\"),
+                            ERPCustomer.customer_code.ilike(pattern, escape="\\"),
+                            ERPCustomer.company_name.ilike(pattern, escape="\\"),
+                            ERPCustomer.email.ilike(pattern, escape="\\"),
+                        ),
+                    )
+                    .order_by(ERPCustomer.updated_at.desc())
+                    .limit(limit_per_group)
                 )
-                .order_by(ERPCustomer.updated_at.desc())
-                .limit(limit_per_group)
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         for cust in cust_rows:
             cust_meta = cust.company_name or cust.email or "Customer"
             erp_items.append(
@@ -322,20 +354,24 @@ async def global_workspace_search(
             )
 
         prod_rows = (
-            await session.execute(
-                select(ERPProduct)
-                .where(
-                    ERPProduct.organization_id == tenant.organization_id,
-                    or_(
-                        ERPProduct.name.ilike(pattern, escape="\\"),
-                        ERPProduct.sku.ilike(pattern, escape="\\"),
-                        ERPProduct.category.ilike(pattern, escape="\\"),
-                    ),
+            (
+                await session.execute(
+                    select(ERPProduct)
+                    .where(
+                        ERPProduct.organization_id == tenant.organization_id,
+                        or_(
+                            ERPProduct.name.ilike(pattern, escape="\\"),
+                            ERPProduct.sku.ilike(pattern, escape="\\"),
+                            ERPProduct.category.ilike(pattern, escape="\\"),
+                        ),
+                    )
+                    .order_by(ERPProduct.updated_at.desc())
+                    .limit(limit_per_group)
                 )
-                .order_by(ERPProduct.updated_at.desc())
-                .limit(limit_per_group)
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         for prod in prod_rows:
             erp_items.append(
                 SearchResultItem(
@@ -350,19 +386,23 @@ async def global_workspace_search(
             )
 
         vendor_rows = (
-            await session.execute(
-                select(ERPVendor)
-                .where(
-                    ERPVendor.organization_id == tenant.organization_id,
-                    or_(
-                        ERPVendor.name.ilike(pattern, escape="\\"),
-                        ERPVendor.vendor_code.ilike(pattern, escape="\\"),
-                    ),
+            (
+                await session.execute(
+                    select(ERPVendor)
+                    .where(
+                        ERPVendor.organization_id == tenant.organization_id,
+                        or_(
+                            ERPVendor.name.ilike(pattern, escape="\\"),
+                            ERPVendor.vendor_code.ilike(pattern, escape="\\"),
+                        ),
+                    )
+                    .order_by(ERPVendor.updated_at.desc())
+                    .limit(limit_per_group)
                 )
-                .order_by(ERPVendor.updated_at.desc())
-                .limit(limit_per_group)
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         for vendor in vendor_rows:
             erp_items.append(
                 SearchResultItem(
@@ -377,17 +417,21 @@ async def global_workspace_search(
             )
 
         sale_rows = (
-            await session.execute(
-                select(ERPSaleRecord)
-                .where(
-                    ERPSaleRecord.organization_id == tenant.organization_id,
-                    ERPSaleRecord.reference_number.ilike(pattern, escape="\\"),
+            (
+                await session.execute(
+                    select(ERPSaleRecord)
+                    .where(
+                        ERPSaleRecord.organization_id == tenant.organization_id,
+                        ERPSaleRecord.reference_number.ilike(pattern, escape="\\"),
+                    )
+                    .options(selectinload(ERPSaleRecord.customer))
+                    .order_by(ERPSaleRecord.sale_date.desc())
+                    .limit(limit_per_group)
                 )
-                .options(selectinload(ERPSaleRecord.customer))
-                .order_by(ERPSaleRecord.sale_date.desc())
-                .limit(limit_per_group)
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         for sale in sale_rows:
             cust_name = sale.customer.name if sale.customer else "Customer"
             erp_items.append(
@@ -403,17 +447,21 @@ async def global_workspace_search(
             )
 
         purchase_rows = (
-            await session.execute(
-                select(ERPPurchaseRecord)
-                .where(
-                    ERPPurchaseRecord.organization_id == tenant.organization_id,
-                    ERPPurchaseRecord.reference_number.ilike(pattern, escape="\\"),
+            (
+                await session.execute(
+                    select(ERPPurchaseRecord)
+                    .where(
+                        ERPPurchaseRecord.organization_id == tenant.organization_id,
+                        ERPPurchaseRecord.reference_number.ilike(pattern, escape="\\"),
+                    )
+                    .options(selectinload(ERPPurchaseRecord.vendor))
+                    .order_by(ERPPurchaseRecord.purchase_date.desc())
+                    .limit(limit_per_group)
                 )
-                .options(selectinload(ERPPurchaseRecord.vendor))
-                .order_by(ERPPurchaseRecord.purchase_date.desc())
-                .limit(limit_per_group)
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         for pur in purchase_rows:
             vnd_name = pur.vendor.name if pur.vendor else "Vendor"
             erp_items.append(
@@ -442,22 +490,26 @@ async def global_workspace_search(
         fin_items: list[SearchResultItem] = []
 
         inv_rows = (
-            await session.execute(
-                select(FinanceInvoice)
-                .outerjoin(ERPCustomer, FinanceInvoice.customer_id == ERPCustomer.id)
-                .where(
-                    FinanceInvoice.organization_id == tenant.organization_id,
-                    or_(
-                        FinanceInvoice.invoice_number.ilike(pattern, escape="\\"),
-                        FinanceInvoice.notes.ilike(pattern, escape="\\"),
-                        ERPCustomer.name.ilike(pattern, escape="\\"),
-                    ),
+            (
+                await session.execute(
+                    select(FinanceInvoice)
+                    .outerjoin(ERPCustomer, FinanceInvoice.customer_id == ERPCustomer.id)
+                    .where(
+                        FinanceInvoice.organization_id == tenant.organization_id,
+                        or_(
+                            FinanceInvoice.invoice_number.ilike(pattern, escape="\\"),
+                            FinanceInvoice.notes.ilike(pattern, escape="\\"),
+                            ERPCustomer.name.ilike(pattern, escape="\\"),
+                        ),
+                    )
+                    .options(selectinload(FinanceInvoice.customer))
+                    .order_by(FinanceInvoice.issue_date.desc())
+                    .limit(limit_per_group)
                 )
-                .options(selectinload(FinanceInvoice.customer))
-                .order_by(FinanceInvoice.issue_date.desc())
-                .limit(limit_per_group)
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         for inv in inv_rows:
             cust_label = inv.customer.name if inv.customer else "Customer"
             fin_items.append(
@@ -473,16 +525,20 @@ async def global_workspace_search(
             )
 
         tx_rows = (
-            await session.execute(
-                select(FinanceTransaction)
-                .where(
-                    FinanceTransaction.organization_id == tenant.organization_id,
-                    FinanceTransaction.description.ilike(pattern, escape="\\"),
+            (
+                await session.execute(
+                    select(FinanceTransaction)
+                    .where(
+                        FinanceTransaction.organization_id == tenant.organization_id,
+                        FinanceTransaction.description.ilike(pattern, escape="\\"),
+                    )
+                    .order_by(FinanceTransaction.transaction_date.desc())
+                    .limit(limit_per_group)
                 )
-                .order_by(FinanceTransaction.transaction_date.desc())
-                .limit(limit_per_group)
             )
-        ).scalars().all()
+            .scalars()
+            .all()
+        )
         for tx in tx_rows:
             fin_items.append(
                 SearchResultItem(
@@ -532,6 +588,234 @@ async def global_workspace_search(
                     group_key="finance",
                     label="Finance",
                     items=fin_items[: limit_per_group * 2],
+                )
+            )
+
+    # 6. HRMS — public directory fields ONLY (never PII, never salary, never payroll!)
+    if "hrms" in tenant.enabled_modules and "hr.employees.read" in tenant.permissions:
+        emp_rows = (
+            (
+                await session.execute(
+                    select(HREmployee)
+                    .where(
+                        HREmployee.organization_id == tenant.organization_id,
+                        or_(
+                            HREmployee.first_name.ilike(pattern, escape="\\"),
+                            HREmployee.last_name.ilike(pattern, escape="\\"),
+                            HREmployee.employee_code.ilike(pattern, escape="\\"),
+                            HREmployee.job_title.ilike(pattern, escape="\\"),
+                        ),
+                    )
+                    .order_by(HREmployee.employee_code.asc())
+                    .limit(limit_per_group)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        hr_items: list[SearchResultItem] = [
+            SearchResultItem(
+                id=str(e.id),
+                entity_type="employee",
+                module_code="hrms",
+                title=f"{e.first_name} {e.last_name}".strip(),
+                subtitle=f"{e.employee_code} · {e.job_title or e.employment_type}",
+                badge=e.employment_status.replace("_", " "),
+                href="/app/hrms",
+            )
+            for e in emp_rows
+        ]
+        if "hr.recruitment.read" in tenant.permissions:
+            job_rows = (
+                (
+                    await session.execute(
+                        select(HRJobOpening)
+                        .where(
+                            HRJobOpening.organization_id == tenant.organization_id,
+                            or_(
+                                HRJobOpening.title.ilike(pattern, escape="\\"),
+                                HRJobOpening.code.ilike(pattern, escape="\\"),
+                            ),
+                        )
+                        .limit(limit_per_group)
+                    )
+                )
+                .scalars()
+                .all()
+            )
+            for j in job_rows:
+                hr_items.append(
+                    SearchResultItem(
+                        id=str(j.id),
+                        entity_type="job_opening",
+                        module_code="hrms",
+                        title=f"{j.code} — {j.title}",
+                        subtitle=j.location or j.employment_type,
+                        badge=j.status,
+                        href="/app/hrms",
+                    )
+                )
+        if hr_items:
+            groups.append(
+                SearchResultGroup(
+                    group_key="hrms", label="HRMS", items=hr_items[: limit_per_group * 2]
+                )
+            )
+
+    # 7. Warehouses
+    if "warehouse" in tenant.enabled_modules and "warehouse.read" in tenant.permissions:
+        wh_rows = (
+            (
+                await session.execute(
+                    select(Warehouse)
+                    .where(
+                        Warehouse.organization_id == tenant.organization_id,
+                        or_(
+                            Warehouse.name.ilike(pattern, escape="\\"),
+                            Warehouse.code.ilike(pattern, escape="\\"),
+                        ),
+                    )
+                    .limit(limit_per_group)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if wh_rows:
+            groups.append(
+                SearchResultGroup(
+                    group_key="warehouse",
+                    label="Warehouses",
+                    items=[
+                        SearchResultItem(
+                            id=str(w.id),
+                            entity_type="warehouse",
+                            module_code="warehouse",
+                            title=f"{w.code} — {w.name}",
+                            subtitle=w.city or w.warehouse_type,
+                            badge="Warehouse",
+                            href="/app/warehouse",
+                        )
+                        for w in wh_rows
+                    ],
+                )
+            )
+
+    # 8. Procurement (PO numbers only)
+    if "procurement" in tenant.enabled_modules and "procurement.read" in tenant.permissions:
+        po_rows = (
+            (
+                await session.execute(
+                    select(PurchaseOrder)
+                    .where(
+                        PurchaseOrder.organization_id == tenant.organization_id,
+                        PurchaseOrder.po_number.ilike(pattern, escape="\\"),
+                    )
+                    .options(selectinload(PurchaseOrder.vendor))
+                    .limit(limit_per_group)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if po_rows:
+            groups.append(
+                SearchResultGroup(
+                    group_key="procurement",
+                    label="Procurement",
+                    items=[
+                        SearchResultItem(
+                            id=str(p.id),
+                            entity_type="purchase_order",
+                            module_code="procurement",
+                            title=p.po_number,
+                            subtitle=(
+                                f"{p.vendor.name if p.vendor else 'Supplier'} · "
+                                f"{p.currency} {p.total_amount}"
+                            ),
+                            badge=p.status.replace("_", " "),
+                            href="/app/procurement",
+                        )
+                        for p in po_rows
+                    ],
+                )
+            )
+
+    # 9. Marketing Campaigns
+    if "marketing" in tenant.enabled_modules and "marketing.read" in tenant.permissions:
+        camp_rows = (
+            (
+                await session.execute(
+                    select(MarketingCampaign)
+                    .where(
+                        MarketingCampaign.organization_id == tenant.organization_id,
+                        or_(
+                            MarketingCampaign.name.ilike(pattern, escape="\\"),
+                            MarketingCampaign.code.ilike(pattern, escape="\\"),
+                        ),
+                    )
+                    .limit(limit_per_group)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if camp_rows:
+            groups.append(
+                SearchResultGroup(
+                    group_key="marketing",
+                    label="Marketing",
+                    items=[
+                        SearchResultItem(
+                            id=str(c.id),
+                            entity_type="campaign",
+                            module_code="marketing",
+                            title=f"{c.code} — {c.name}",
+                            subtitle=c.channel,
+                            badge=c.status,
+                            href="/app/marketing",
+                        )
+                        for c in camp_rows
+                    ],
+                )
+            )
+
+    # 10. Helpdesk Tickets (subject/ticket_number ONLY — NEVER internal notes!)
+    if "helpdesk" in tenant.enabled_modules and "helpdesk.read" in tenant.permissions:
+        tkt_rows = (
+            (
+                await session.execute(
+                    select(HelpdeskTicket)
+                    .where(
+                        HelpdeskTicket.organization_id == tenant.organization_id,
+                        or_(
+                            HelpdeskTicket.ticket_number.ilike(pattern, escape="\\"),
+                            HelpdeskTicket.subject.ilike(pattern, escape="\\"),
+                        ),
+                    )
+                    .limit(limit_per_group)
+                )
+            )
+            .scalars()
+            .all()
+        )
+        if tkt_rows:
+            groups.append(
+                SearchResultGroup(
+                    group_key="helpdesk",
+                    label="Helpdesk",
+                    items=[
+                        SearchResultItem(
+                            id=str(t.id),
+                            entity_type="ticket",
+                            module_code="helpdesk",
+                            title=f"{t.ticket_number} — {t.subject}",
+                            subtitle=f"{t.priority} priority · {t.category}",
+                            badge=t.status.replace("_", " "),
+                            href="/app/helpdesk",
+                        )
+                        for t in tkt_rows
+                    ],
                 )
             )
 

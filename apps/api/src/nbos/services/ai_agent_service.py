@@ -51,6 +51,7 @@ class AgentDefinition:
     timeout_seconds: int
     supports_write_proposals: bool
     system_role_prompt: str
+    required_any_modules: tuple[str, ...] = ()
 
 
 SPECIALIST_AGENTS: dict[str, AgentDefinition] = {
@@ -159,6 +160,45 @@ SPECIALIST_AGENTS: dict[str, AgentDefinition] = {
             "invoice totals and AR aging. Never invent metrics or propose mutations."
         ),
     ),
+    "operations_analyst": AgentDefinition(
+        agent_code="operations_analyst",
+        name="Enterprise Operations Analyst (Read-Only)",
+        description=(
+            "Analyzes HRMS non-sensitive counts, inventory health, supplier risk, "
+            "marketing attribution, and helpdesk tickets. Strictly excludes payroll and HR PII."
+        ),
+        mode="read_only",
+        allowed_domains=frozenset(
+            {"hrms", "inventory", "procurement", "marketing", "helpdesk", "bi"}
+        ),
+        allowed_tools=(
+            "get_hrms_summary",
+            "get_inventory_insights",
+            "get_procurement_summary",
+            "get_helpdesk_summary",
+            "get_marketing_summary",
+            "get_bi_executive_summary",
+            "search_knowledge_base",
+        ),
+        required_modules=(),
+        required_any_modules=(
+            "hrms",
+            "inventory",
+            "procurement",
+            "marketing",
+            "helpdesk",
+            "bi",
+        ),
+        required_permission="org.read",
+        max_steps=4,
+        timeout_seconds=30,
+        supports_write_proposals=False,
+        system_role_prompt=(
+            "You are the NBOS Enterprise Operations Analyst (READ-ONLY). Answer strictly from "
+            "verified workspace records. Never invent supplier risks, inventory numbers, or "
+            "financial totals. Never expose or request payroll or personal HR PII."
+        ),
+    ),
 }
 
 
@@ -171,6 +211,10 @@ def get_agent_definition(agent_code: str) -> AgentDefinition:
 
 def is_agent_authorized_for_tenant(spec: AgentDefinition, tenant: TenantContext) -> bool:
     if any(mod not in tenant.enabled_modules for mod in spec.required_modules):
+        return False
+    if spec.required_any_modules and not any(
+        mod in tenant.enabled_modules for mod in spec.required_any_modules
+    ):
         return False
     return spec.required_permission in tenant.permissions
 
@@ -191,6 +235,8 @@ def list_agent_specs(tenant: TenantContext) -> list[dict[str, Any]]:
             "caller_authorized": is_agent_authorized_for_tenant(spec, tenant),
         }
         for spec in SPECIALIST_AGENTS.values()
+        if not spec.required_any_modules
+        or any(mod in tenant.enabled_modules for mod in spec.required_any_modules)
     ]
 
 

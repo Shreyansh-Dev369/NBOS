@@ -66,6 +66,9 @@ class Settings(BaseSettings):
     ai_rag_min_similarity: float = 0.20
     ai_chat_rate_limit_per_minute: int = 30
 
+    upload_storage_dir: str = "var/uploads"
+    max_document_upload_bytes: int = 5 * 1024 * 1024
+
     @field_validator("cors_origins", mode="before")
     @classmethod
     def parse_cors_origins(cls, value: Any) -> list[str]:

@@ -256,3 +256,38 @@ def require_module(module_code: str) -> Callable[..., Awaitable[TenantContext]]:
         return tenant
 
     return _dependency
+
+
+def require_module_and_permission(
+    module_code: str, permission_code: str
+) -> Callable[..., Awaitable[TenantContext]]:
+    """Dependency enforcing both module enablement and RBAC permission for the tenant."""
+
+    async def _dependency(
+        request: Request,
+        tenant: TenantContext = Depends(get_tenant_context),
+        session: AsyncSession = Depends(get_db_session),
+    ) -> TenantContext:
+        if module_code not in tenant.enabled_modules:
+            raise ModuleDisabledError(module_code)
+        if permission_code not in tenant.permissions:
+            await record_audit_event(
+                session,
+                action="rbac.permission_denied",
+                entity_type="permission",
+                entity_id=permission_code,
+                organization_id=tenant.organization_id,
+                actor_user_id=tenant.user_id,
+                outcome="denied",
+                ip_address=get_client_ip(request),
+                metadata={
+                    "role_slug": tenant.role_slug,
+                    "required": permission_code,
+                    "module_code": module_code,
+                },
+            )
+            await session.commit()
+            raise AuthorizationError(f"Missing required permission '{permission_code}'.")
+        return tenant
+
+    return _dependency

@@ -34,5 +34,7 @@ apps/web/next-env.d.ts
 *.db
 *.sqlite
 *.sqlite3
+apps/api/var/
+var/uploads/
 .DS_Store
 Thumbs.db

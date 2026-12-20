@@ -38,6 +38,14 @@ class ERPDepartment(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     )
     code: Mapped[str] = mapped_column(String(32), nullable=False)
     name: Mapped[str] = mapped_column(String(120), nullable=False)
+    description: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    cost_center: Mapped[str] = mapped_column(String(48), default="", nullable=False)
+    parent_department_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("erp_departments.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
     head_user_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),
@@ -74,6 +82,20 @@ class ERPProduct(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     stock_quantity: Mapped[Decimal] = mapped_column(
         Numeric(14, 3), default=Decimal("0.000"), nullable=False
     )
+    min_stock_level: Mapped[Decimal] = mapped_column(
+        Numeric(14, 3), default=Decimal("0.000"), nullable=False
+    )
+    max_stock_level: Mapped[Decimal | None] = mapped_column(Numeric(14, 3), nullable=True)
+    reorder_point: Mapped[Decimal] = mapped_column(
+        Numeric(14, 3), default=Decimal("0.000"), nullable=False
+    )
+    reorder_quantity: Mapped[Decimal] = mapped_column(
+        Numeric(14, 3), default=Decimal("0.000"), nullable=False
+    )
+    valuation_method: Mapped[str] = mapped_column(
+        String(24), default="weighted_avg", nullable=False
+    )
+    allow_negative_stock: Mapped[bool] = mapped_column(Boolean, default=False, nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
 
@@ -81,6 +103,12 @@ class ERPInventoryMovement(UUIDPrimaryKeyMixin, Base):
     __tablename__ = "erp_inventory_movements"
     __table_args__ = (
         Index("ix_erp_inv_org_product", "organization_id", "product_id"),
+        Index(
+            "uq_erp_inv_org_idem",
+            "organization_id",
+            "idempotency_key",
+            unique=True,
+        ),
     )
 
     organization_id: Mapped[uuid.UUID] = mapped_column(
@@ -94,10 +122,28 @@ class ERPInventoryMovement(UUIDPrimaryKeyMixin, Base):
         ForeignKey("erp_products.id", ondelete="CASCADE"),
         nullable=False,
     )
-    movement_type: Mapped[str] = mapped_column(String(24), nullable=False)
+    warehouse_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("warehouses.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    location_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("warehouse_locations.id", ondelete="SET NULL"),
+        nullable=True,
+    )
+    movement_type: Mapped[str] = mapped_column(String(32), nullable=False)
+    stock_bucket: Mapped[str] = mapped_column(
+        String(24), default="available", nullable=False
+    )
     quantity_delta: Mapped[Decimal] = mapped_column(Numeric(14, 3), nullable=False)
+    balance_after: Mapped[Decimal | None] = mapped_column(Numeric(14, 3), nullable=True)
+    unit_cost: Mapped[Decimal | None] = mapped_column(Numeric(14, 2), nullable=True)
+    source_module: Mapped[str] = mapped_column(String(32), default="erp_core", nullable=False)
     reference_type: Mapped[str] = mapped_column(String(48), default="manual", nullable=False)
     reference_id: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    idempotency_key: Mapped[str | None] = mapped_column(String(120), nullable=True)
     notes: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     actor_user_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
@@ -155,6 +201,13 @@ class ERPVendor(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     phone: Mapped[str] = mapped_column(String(48), default="", nullable=False)
     category: Mapped[str] = mapped_column(String(80), default="General", nullable=False)
     payment_terms: Mapped[str] = mapped_column(String(64), default="Net 30", nullable=False)
+    contact_name: Mapped[str] = mapped_column(String(120), default="", nullable=False)
+    website: Mapped[str] = mapped_column(String(255), default="", nullable=False)
+    tax_id: Mapped[str] = mapped_column(String(64), default="", nullable=False)
+    address: Mapped[str] = mapped_column(Text, default="", nullable=False)
+    lead_time_days: Mapped[int] = mapped_column(default=7, nullable=False)
+    supplier_tier: Mapped[str] = mapped_column(String(24), default="standard", nullable=False)
+    rating: Mapped[Decimal | None] = mapped_column(Numeric(3, 2), nullable=True)
     status: Mapped[str] = mapped_column(String(24), default="active", nullable=False)
     notes: Mapped[str] = mapped_column(Text, default="", nullable=False)
 

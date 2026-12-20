@@ -1,4 +1,4 @@
-"""Canonical NBOS module registry and inter-module dependency graph."""
+"""Canonical NBOS module registry and inter-module dependency graph (V1 + V2)."""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ class ModuleSpec:
     depends_on: tuple[str, ...]
     default_enabled: bool
     sort_order: int
-    status_label: str  # Honest maturity marker: "foundation" | "planned_phase_2"
+    status_label: str  # "active"
 
 
 MODULE_CATALOG: tuple[ModuleSpec, ...] = (
@@ -69,6 +69,114 @@ MODULE_CATALOG: tuple[ModuleSpec, ...] = (
         depends_on=(),
         default_enabled=True,
         sort_order=6,
+        status_label="active",
+    ),
+    # ---- V2 Enterprise Operations Modules ----
+    ModuleSpec(
+        code="hrms",
+        name="HRMS",
+        summary=(
+            "Employees, org hierarchy, teams, designations, attendance, leave, and recruitment."
+        ),
+        depends_on=("erp_core",),
+        default_enabled=False,
+        sort_order=7,
+        status_label="active",
+    ),
+    ModuleSpec(
+        code="payroll",
+        name="Payroll",
+        summary=(
+            "Salary structures, compensation records, periods, approval-gated payroll runs, "
+            "and payslips (non-statutory generic rule engine)."
+        ),
+        depends_on=("hrms", "finance"),
+        default_enabled=False,
+        sort_order=8,
+        status_label="active",
+    ),
+    ModuleSpec(
+        code="inventory",
+        name="Inventory Management",
+        summary=(
+            "SKU stock control, reservations, damaged stock, reorder thresholds, "
+            "valuation, and reconciliations."
+        ),
+        depends_on=("erp_core",),
+        default_enabled=False,
+        sort_order=9,
+        status_label="active",
+    ),
+    ModuleSpec(
+        code="warehouse",
+        name="Warehouse Management",
+        summary=(
+            "Multi-warehouse zones, bins, site stock balances, and traceable inter-warehouse "
+            "transfers."
+        ),
+        depends_on=("inventory",),
+        default_enabled=False,
+        sort_order=10,
+        status_label="active",
+    ),
+    ModuleSpec(
+        code="procurement",
+        name="Procurement & Suppliers",
+        summary=(
+            "Supplier profiles, purchase requests, RFQs, quotations, purchase orders, "
+            "goods receipts, returns, and invoice reconciliation."
+        ),
+        depends_on=("erp_core", "inventory", "finance"),
+        default_enabled=False,
+        sort_order=11,
+        status_label="active",
+    ),
+    ModuleSpec(
+        code="supply_chain",
+        name="Supply Chain",
+        summary=(
+            "Inbound PO tracking, stock availability, reorder alerts, internal shipment records, "
+            "and operational exceptions."
+        ),
+        depends_on=("inventory", "procurement"),
+        default_enabled=False,
+        sort_order=12,
+        status_label="active",
+    ),
+    ModuleSpec(
+        code="marketing",
+        name="Marketing",
+        summary=(
+            "Campaigns, audience segments, budgets, expenses, activities, and CRM lead "
+            "attribution."
+        ),
+        depends_on=("crm",),
+        default_enabled=False,
+        sort_order=13,
+        status_label="active",
+    ),
+    ModuleSpec(
+        code="helpdesk",
+        name="Helpdesk & Support",
+        summary=(
+            "Customer support tickets, internal notes, SLA policies, escalation rules, "
+            "attachments, and resolution analytics."
+        ),
+        depends_on=("crm",),
+        default_enabled=False,
+        sort_order=14,
+        status_label="active",
+    ),
+    ModuleSpec(
+        code="bi",
+        name="Advanced Business Intelligence",
+        summary=(
+            "Permission-aware executive reporting across finance, CRM, ERP, projects, "
+            "HRMS, payroll, inventory, procurement, marketing, and helpdesk."
+        ),
+        depends_on=(),
+        default_enabled=False,
+        sort_order=15,
         status_label="active",
     ),
 )
