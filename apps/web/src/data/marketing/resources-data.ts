@@ -90,8 +90,8 @@ export const RESOURCES_CATALOG: readonly ResourceEntry[] = [
     summary:
       "Clear engineering boundary between shipped operational modules and upcoming capabilities such as ML forecasting pipelines and OAuth/SMTP external sync adapters.",
     highlights: [
-      "Core 6 modules, RBAC, audit logging, RAG, and SSE Assistant are live in v1",
-      "External Email, Google Calendar, WhatsApp, and MCP remain scaffolded/disconnected",
+      "Core 6 modules, RBAC, audit logging, RAG, Agents, Workflows, and governed MCP client are live in v1",
+      "External Email, Google Calendar, and WhatsApp remain scaffolded/disconnected",
       "ML scoring/forecasting activates only once validated pipelines ship in Phase 4",
     ],
     targetHref: "/resources#scope",

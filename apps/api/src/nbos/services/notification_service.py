@@ -40,6 +40,19 @@ async def create_notification(
     return notification
 
 
+_NOTIFICATION_CATEGORY_MODULE: dict[str, str] = {
+    "crm": "crm",
+    "erp": "erp_core",
+    "finance": "finance",
+    "project": "projects",
+    "task": "tasks",
+    "ai": "ai_assistant",
+    "ai_draft": "ai_assistant",
+    "ai_action": "ai_assistant",
+    "workflow": "ai_assistant",
+}
+
+
 async def list_my_notifications(
     session: AsyncSession,
     *,
@@ -55,15 +68,21 @@ async def list_my_notifications(
         stmt = stmt.where(Notification.read_at.is_(None))
     rows = (
         await session.execute(
-            stmt.order_by(Notification.created_at.desc()).limit(limit)
+            stmt.order_by(Notification.created_at.desc()).limit(limit * 3)
         )
     ).scalars().all()
 
-    return [
-        n
-        for n in rows
-        if not n.required_permission or n.required_permission in tenant.permissions
-    ]
+    visible: list[Notification] = []
+    for n in rows:
+        if n.required_permission and n.required_permission not in tenant.permissions:
+            continue
+        req_mod = _NOTIFICATION_CATEGORY_MODULE.get(n.category)
+        if req_mod and req_mod not in tenant.enabled_modules:
+            continue
+        visible.append(n)
+        if len(visible) >= limit:
+            break
+    return visible
 
 
 async def mark_notification_read(

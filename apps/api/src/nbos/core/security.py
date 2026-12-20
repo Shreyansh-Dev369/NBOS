@@ -55,6 +55,14 @@ def verify_password(password: str, password_hash: str) -> bool:
         return False
 
 
+def password_needs_rehash(password_hash: str) -> bool:
+    """Return True if stored Argon2 hash parameters should be upgraded."""
+    try:
+        return bool(_active_hasher().check_needs_rehash(password_hash))
+    except InvalidHashError:
+        return False
+
+
 def generate_opaque_token() -> str:
     """Generate a high-entropy URL-safe opaque token for sessions or invitations."""
     return secrets.token_urlsafe(48)

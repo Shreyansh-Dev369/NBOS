@@ -84,6 +84,7 @@ function AIKnowledgeInner() {
   const [uploadTitle, setUploadTitle] = useState("");
   const [uploadCollection, setUploadCollection] = useState("");
   const [uploadPermission, setUploadPermission] = useState("ai.use");
+  const [fileInputKey, setFileInputKey] = useState(0);
   const [uploadFile, setUploadFile] = useState<File | null>(null);
 
   const [collName, setCollName] = useState("");
@@ -139,6 +140,7 @@ function AIKnowledgeInner() {
       });
       setUploadTitle("");
       setUploadFile(null);
+      setFileInputKey((k) => k + 1);
       await reload();
     } catch (err) {
       setMutationError(
@@ -417,6 +419,7 @@ function AIKnowledgeInner() {
                   required
                 >
                   <Input
+                    key={fileInputKey}
                     id="kb-file"
                     type="file"
                     accept=".pdf,.docx,.md,.markdown,.txt"

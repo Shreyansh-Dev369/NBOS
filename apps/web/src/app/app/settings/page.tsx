@@ -214,6 +214,7 @@ export default function SettingsPage() {
       form.reset();
       setPwMsg("Password updated successfully.");
       notify({ title: "Password updated", tone: "success" });
+      reloadSessions();
     } catch (err) {
       setPwError(
         err instanceof ApiClientError ? err.message : "Unable to change password."

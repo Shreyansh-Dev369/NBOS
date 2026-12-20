@@ -889,11 +889,15 @@ async def create_project(
     tenant: TenantContext,
     payload: ProjectCreate,
     ip_address: str,
+    commit: bool = True,
 ) -> ProjectDetailRead:
     project = await create_project_internal(
         session, tenant=tenant, payload=payload, ip_address=ip_address
     )
-    await session.commit()
+    if commit:
+        await session.commit()
+    else:
+        await session.flush()
     return await get_project_detail(session, tenant=tenant, project_id=project.id)
 
 
@@ -919,7 +923,6 @@ async def _load_project_financial_context(
     invs = (
         await session.execute(
             stmt.order_by(FinanceInvoice.issue_date.desc(), FinanceInvoice.created_at.desc())
-            .limit(12)
         )
     ).scalars().all()
     if not invs:
@@ -952,7 +955,7 @@ async def _load_project_financial_context(
                     and i.balance_due > Decimal("0.00")
                 ),
             )
-            for i in invs
+            for i in invs[:12]
         ],
     )
 
@@ -1339,6 +1342,7 @@ async def add_project_member(
     project_id: uuid.UUID,
     payload: ProjectMemberAdd,
     ip_address: str,
+    audit_action: str = "project.member.add",
 ) -> ProjectMemberRead:
     project = await _require_project_access(
         session, tenant=tenant, project_id=project_id, require_write=True
@@ -1401,7 +1405,7 @@ async def add_project_member(
             )
         await record_audit_event(
             session,
-            action="project.member.add",
+            action=audit_action,
             entity_type="project",
             entity_id=str(project.id),
             organization_id=tenant.organization_id,
@@ -1443,6 +1447,7 @@ async def update_project_member(
         project_id=project_id,
         payload=ProjectMemberAdd(user_id=user_id, project_role=payload.project_role),
         ip_address=ip_address,
+        audit_action="project.member.update",
     )
 
 
@@ -1820,6 +1825,7 @@ async def create_project_task(
     project_id: uuid.UUID,
     payload: ProjectTaskCreate,
     ip_address: str,
+    commit: bool = True,
 ) -> TaskRead:
     project = await _require_project_access(
         session, tenant=tenant, project_id=project_id, require_write=True
@@ -1845,7 +1851,10 @@ async def create_project_task(
         ),
         ip_address=ip_address,
     )
-    await session.commit()
+    if commit:
+        await session.commit()
+    else:
+        await session.flush()
 
     loaded = (
         await session.execute(
@@ -1870,6 +1879,7 @@ async def add_project_comment(
     tenant: TenantContext,
     project_id: uuid.UUID,
     payload: ProjectCommentCreate,
+    ip_address: str = "",
 ) -> ProjectCommentRead:
     project = await _require_project_access(
         session, tenant=tenant, project_id=project_id
@@ -1882,6 +1892,16 @@ async def add_project_comment(
     )
     session.add(comment)
     await session.flush()
+    await record_audit_event(
+        session,
+        action="project.comment.create",
+        entity_type="project",
+        entity_id=str(project.id),
+        organization_id=tenant.organization_id,
+        actor_user_id=tenant.user_id,
+        ip_address=ip_address,
+        metadata={"comment_id": str(comment.id)},
+    )
 
     recipients: set[uuid.UUID] = set()
     if project.owner_user_id and project.owner_user_id != tenant.user_id:
@@ -1928,6 +1948,7 @@ async def update_project_comment(
     project_id: uuid.UUID,
     comment_id: uuid.UUID,
     payload: ProjectCommentUpdate,
+    ip_address: str = "",
 ) -> ProjectCommentRead:
     await _require_project_access(session, tenant=tenant, project_id=project_id)
     comment = (
@@ -1949,6 +1970,16 @@ async def update_project_comment(
     if cleaned != comment.body:
         comment.body = cleaned
         comment.updated_at = datetime.now(UTC)
+        await record_audit_event(
+            session,
+            action="project.comment.update",
+            entity_type="project",
+            entity_id=str(project_id),
+            organization_id=tenant.organization_id,
+            actor_user_id=tenant.user_id,
+            ip_address=ip_address,
+            metadata={"comment_id": str(comment.id)},
+        )
         await session.commit()
         await session.refresh(comment)
     return ProjectCommentRead(
@@ -1972,6 +2003,7 @@ async def delete_project_comment(
     tenant: TenantContext,
     project_id: uuid.UUID,
     comment_id: uuid.UUID,
+    ip_address: str = "",
 ) -> None:
     await _require_project_access(session, tenant=tenant, project_id=project_id)
     comment = (
@@ -1991,6 +2023,16 @@ async def delete_project_comment(
         and "projects.delete" not in tenant.permissions
     ):
         raise AuthorizationError("You can only delete your own comments.")
+    await record_audit_event(
+        session,
+        action="project.comment.delete",
+        entity_type="project",
+        entity_id=str(project_id),
+        organization_id=tenant.organization_id,
+        actor_user_id=tenant.user_id,
+        ip_address=ip_address,
+        metadata={"comment_id": str(comment.id)},
+    )
     await session.delete(comment)
     await session.commit()
 

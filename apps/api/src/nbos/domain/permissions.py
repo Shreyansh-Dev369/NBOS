@@ -92,16 +92,11 @@ SYSTEM_ROLE_DEFINITIONS: dict[str, dict[str, object]] = {
         "description": (
             "Manages team members, roles, modules, integrations, and business operations."
         ),
-        "permissions": tuple(
-            p.code for p in PERMISSION_CATALOG if p.code != "org.update"
-        )
-        + ("org.update",),
+        "permissions": tuple(p.code for p in PERMISSION_CATALOG if p.code != "org.update"),
     },
     "manager": {
         "name": "Manager",
-        "description": (
-            "Operates core business modules, approves finance items, and views audit logs."
-        ),
+        "description": "Operates core business modules and approves finance items.",
         "permissions": (
             "org.read",
             "members.read",

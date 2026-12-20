@@ -84,7 +84,7 @@ function defaultPayloadSampleForEvent(trigger: string): string {
   const samples: Record<string, Record<string, unknown>> = {
     "lead.created": {
       lead_id: "sample-lead-01",
-      name: "Inbound Enterprise Lead",
+      full_name: "Inbound Enterprise Lead",
       source: "referral",
       estimated_value: 25000,
     },
@@ -150,6 +150,9 @@ interface ActionDraftRow {
   body: string;
   priority: string;
   required_permission: string;
+  task_id?: string;
+  assignee_user_id?: string;
+  proposal_action_type?: string;
 }
 
 interface WorkflowsPayload {
@@ -194,7 +197,7 @@ function AIWorkflowsInner() {
   const [actions, setActions] = useState<ActionDraftRow[]>([
     {
       action_type: "create_task",
-      title: "Follow up on {{name}}",
+      title: "Follow up on {full_name}",
       body: "Triggered automatically from NBOS workflow.",
       priority: "medium",
       required_permission: "org.read",
@@ -237,7 +240,7 @@ function AIWorkflowsInner() {
     setActions([
       {
         action_type: "create_task",
-        title: "Follow up on {{name}}",
+        title: "Follow up on {full_name}",
         body: "Triggered automatically from NBOS event.",
         priority: "medium",
         required_permission: "org.read",
@@ -354,11 +357,20 @@ function AIWorkflowsInner() {
                   },
                 };
               }
+              if (a.action_type === "assign_task") {
+                return {
+                  action_type: "assign_task",
+                  config: {
+                    task_id: a.task_id?.trim() || undefined,
+                    assignee_user_id: a.assignee_user_id?.trim() || "",
+                  },
+                };
+              }
               if (a.action_type === "request_approval") {
                 return {
                   action_type: "request_approval",
                   config: {
-                    proposal_action_type: "create_task",
+                    proposal_action_type: a.proposal_action_type || "create_task",
                     title: a.title || "Review workflow item",
                     preview_summary: a.body || `Approval requested by ${wfName.trim()}`,
                   },
@@ -1014,6 +1026,70 @@ function AIWorkflowsInner() {
                     )
                   }
                 />
+                {act.action_type === "assign_task" && (
+                  <div className="grid gap-2 sm:grid-cols-2">
+                    <Input
+                      aria-label={`Action ${idx + 1} target task ID`}
+                      placeholder="Target task UUID (optional if event includes task_id)"
+                      value={act.task_id ?? ""}
+                      onChange={(e) =>
+                        setActions((prev) =>
+                          prev.map((a, i) =>
+                            i === idx ? { ...a, task_id: e.target.value } : a
+                          )
+                        )
+                      }
+                    />
+                    <Input
+                      aria-label={`Action ${idx + 1} assignee user ID`}
+                      placeholder="Assignee user UUID (required)"
+                      value={act.assignee_user_id ?? ""}
+                      onChange={(e) =>
+                        setActions((prev) =>
+                          prev.map((a, i) =>
+                            i === idx ? { ...a, assignee_user_id: e.target.value } : a
+                          )
+                        )
+                      }
+                    />
+                  </div>
+                )}
+                {act.action_type === "create_notification" && (
+                  <Input
+                    aria-label={`Action ${idx + 1} required permission`}
+                    placeholder="Required permission (e.g. org.read, finance.read)"
+                    value={act.required_permission}
+                    onChange={(e) =>
+                      setActions((prev) =>
+                        prev.map((a, i) =>
+                          i === idx ? { ...a, required_permission: e.target.value } : a
+                        )
+                      )
+                    }
+                  />
+                )}
+                {act.action_type === "request_approval" && (
+                  <Select
+                    aria-label={`Action ${idx + 1} proposal action type`}
+                    value={act.proposal_action_type || "create_task"}
+                    onChange={(e) =>
+                      setActions((prev) =>
+                        prev.map((a, i) =>
+                          i === idx ? { ...a, proposal_action_type: e.target.value } : a
+                        )
+                      )
+                    }
+                  >
+                    <option value="create_task">Approval action: create_task</option>
+                    <option value="create_project">Approval action: create_project</option>
+                    <option value="create_crm_followup_task">
+                      Approval action: create_crm_followup_task
+                    </option>
+                    <option value="draft_customer_communication">
+                      Approval action: draft_customer_communication
+                    </option>
+                  </Select>
+                )}
               </div>
             ))}
           </div>

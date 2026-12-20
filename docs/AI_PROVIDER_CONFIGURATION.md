@@ -14,8 +14,8 @@ NBOS supports **Gemini** and **OpenAI** through provider-independent protocols (
 | `LLM_TIMEOUT_SECONDS` | `25.0` | HTTP request timeout per attempt |
 | `LLM_MAX_RETRIES` | `2` | Bounded retries for `408`/`429`/`5xx` and transient timeouts |
 | `EMBEDDING_PROVIDER` | `none` | `none` \| `gemini` \| `openai` |
-| `EMBEDDING_API_KEY` | `""` | Optional separate key (falls back to `LLM_API_KEY` if omitted) |
-| `EMBEDDING_MODEL` | `text-embedding-004` | Embedding model (`text-embedding-004`, `text-embedding-3-small`, etc.) |
+| `EMBEDDING_API_KEY` | `""` | Optional separate key (falls back to `LLM_API_KEY` when providers match) |
+| `EMBEDDING_MODEL` | `gemini-embedding-001` | Embedding model (`gemini-embedding-001`, `text-embedding-3-small`, etc.) |
 | `EMBEDDING_TIMEOUT_SECONDS` | `25.0` | HTTP request timeout per embedding call |
 | `EMBEDDING_MAX_RETRIES` | `2` | Bounded retries for transient embedding failures |
 | `AI_MAX_UPLOAD_BYTES` | `10485760` | Maximum RAG upload size in bytes (`10 MB`) |
@@ -34,7 +34,7 @@ LLM_PROVIDER=gemini
 LLM_API_KEY=<your_gemini_api_key>
 LLM_MODEL=gemini-2.5-flash
 EMBEDDING_PROVIDER=gemini
-EMBEDDING_MODEL=text-embedding-004
+EMBEDDING_MODEL=gemini-embedding-001
 ```
 
 ### Option B — OpenAI

@@ -66,6 +66,7 @@ function citationHref(c: AICitationRead): string | null {
 }
 
 export default function AIAssistantPage() {
+  const { activeMembership } = useAuth();
   return (
     <ModuleAccessGuard
       moduleCode="ai_assistant"
@@ -73,7 +74,7 @@ export default function AIAssistantPage() {
       permission="ai.use"
       loadingLabel="Loading AI Business Assistant..."
     >
-      <AIAssistantInner />
+      <AIAssistantInner key={activeMembership?.organization_id ?? "none"} />
     </ModuleAccessGuard>
   );
 }
@@ -180,6 +181,35 @@ function AIAssistantInner() {
       );
 
       let resolvedConvId = selectedConvId;
+      const processSseFrame = (frame: string) => {
+        const eventLine = frame
+          .split("\n")
+          .find((l) => l.startsWith("event:"));
+        const dataLine = frame
+          .split("\n")
+          .find((l) => l.startsWith("data:"));
+        if (!dataLine) return;
+        const jsonText = dataLine.slice(5).trim();
+        if (eventLine?.includes("error")) {
+          let errMsg = "AI assistant stream returned an error.";
+          try {
+            const errObj = JSON.parse(jsonText) as { error?: string; message?: string };
+            errMsg = errObj.error || errObj.message || errMsg;
+          } catch {
+            if (jsonText) errMsg = jsonText;
+          }
+          throw new ApiClientError(errMsg, { status: 502, code: "ai_stream_error" });
+        } else if (eventLine?.includes("delta")) {
+          const parsed = JSON.parse(jsonText) as { text?: string };
+          if (parsed.text) {
+            setStreamingText((prev) => prev + parsed.text);
+          }
+        } else if (eventLine?.includes("done")) {
+          const donePayload = JSON.parse(jsonText) as AIAssistantChatResponse;
+          resolvedConvId = donePayload.conversation.id;
+        }
+      };
+
       const reader = resp.body?.getReader();
       if (reader) {
         const decoder = new TextDecoder();
@@ -191,24 +221,11 @@ function AIAssistantInner() {
           const frames = buffer.split("\n\n");
           buffer = frames.pop() ?? "";
           for (const frame of frames) {
-            const eventLine = frame
-              .split("\n")
-              .find((l) => l.startsWith("event:"));
-            const dataLine = frame
-              .split("\n")
-              .find((l) => l.startsWith("data:"));
-            if (!dataLine) continue;
-            const jsonText = dataLine.slice(5).trim();
-            if (eventLine?.includes("delta")) {
-              const parsed = JSON.parse(jsonText) as { text?: string };
-              if (parsed.text) {
-                setStreamingText((prev) => prev + parsed.text);
-              }
-            } else if (eventLine?.includes("done")) {
-              const donePayload = JSON.parse(jsonText) as AIAssistantChatResponse;
-              resolvedConvId = donePayload.conversation.id;
-            }
+            processSseFrame(frame);
           }
+        }
+        if (buffer.trim()) {
+          processSseFrame(buffer);
         }
       }
       setPrompt("");
@@ -388,7 +405,9 @@ function AIAssistantInner() {
                     </Select>
                   </FormField>
                 )}
-                {data.models.some((m) => m.capability === "chat" && m.is_enabled) && (
+                {data.models.some(
+                  (m) => m.capability === "chat" && m.is_enabled && m.configured_in_env
+                ) && (
                   <FormField label="Chat Model" htmlFor="ai-model-select">
                     <Select
                       id="ai-model-select"
@@ -397,7 +416,9 @@ function AIAssistantInner() {
                     >
                       <option value="">Tenant default model</option>
                       {data.models
-                        .filter((m) => m.capability === "chat" && m.is_enabled)
+                        .filter(
+                          (m) => m.capability === "chat" && m.is_enabled && m.configured_in_env
+                        )
                         .map((m) => (
                           <option key={m.model_id} value={m.model_id}>
                             {m.display_name} ({m.provider})

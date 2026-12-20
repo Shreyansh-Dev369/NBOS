@@ -26,4 +26,4 @@ Module gate on every endpoint: `ai_assistant` (`403 module_disabled` when disabl
 | `POST` | `/actions/{proposal_id}/reject` | `ai.approve` | Reject pending proposal with optional reviewer note |
 | `GET` | `/executions` | `ai.use` | Inspect recent AI execution ledger rows |
 | `GET` | `/usage` | `ai.usage.read` | Recorded usage stats, tokens, cost, provider/feature breakdown, quota policy |
-| `PUT` | `/policy` | `ai.approve` | Configure tenant `daily_request_limit` and `monthly_token_limit` |
+| `PUT` | `/policy` | `ai.manage` | Configure tenant `daily_request_limit` and `monthly_token_limit` |

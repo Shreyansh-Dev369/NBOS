@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
+import { ModuleAccessGuard } from "@/components/modules/module-shared";
 import { AppShell } from "@/components/shell/app-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -32,6 +33,18 @@ const INITIAL_BUNDLE: IntegrationsBundle = {
 };
 
 export default function IntegrationsAndAIPage() {
+  return (
+    <ModuleAccessGuard
+      moduleName="Integrations & AI Gateway"
+      permission="integrations.read"
+      loadingLabel="Loading integrations and MCP gateway..."
+    >
+      <IntegrationsAndAIInner />
+    </ModuleAccessGuard>
+  );
+}
+
+function IntegrationsAndAIInner() {
   const { activeMembership, hasPermission, isModuleEnabled } = useAuth();
   const orgId = activeMembership?.organization_id;
 

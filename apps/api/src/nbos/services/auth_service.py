@@ -17,6 +17,7 @@ from nbos.core.security import (
     generate_opaque_token,
     hash_opaque_token,
     hash_password,
+    password_needs_rehash,
     validate_password_strength,
     verify_password,
 )
@@ -120,7 +121,21 @@ async def change_user_password(
     ip_address: str,
 ) -> None:
     if not verify_password(current_password, user.password_hash):
+        await record_audit_event(
+            session,
+            action="auth.password.change",
+            entity_type="user",
+            entity_id=str(user.id),
+            organization_id=active_organization_id,
+            actor_user_id=user.id,
+            outcome="denied",
+            ip_address=ip_address,
+            metadata={"reason": "invalid_current_password"},
+        )
+        await session.commit()
         raise AuthenticationError("Current password is incorrect.")
+    if current_password == new_password:
+        raise ValidationError("New password must differ from current password.")
     validate_password_strength(new_password)
     user.password_hash = hash_password(new_password)
 
@@ -337,7 +352,21 @@ async def login_user(
         raise AuthenticationError("Invalid email or password.")
 
     if not user.is_active:
+        await record_audit_event(
+            session,
+            action="auth.login",
+            entity_type="user",
+            entity_id=str(user.id),
+            actor_user_id=user.id,
+            outcome="denied",
+            ip_address=ip_address,
+            metadata={"email": normalized_email, "reason": "account_disabled"},
+        )
+        await session.commit()
         raise AuthenticationError("Account is disabled.")
+
+    if password_needs_rehash(user.password_hash):
+        user.password_hash = hash_password(password)
 
     memberships = await build_user_memberships(session, user.id)
     default_org_id = memberships[0].organization_id if memberships else None
@@ -391,12 +420,58 @@ async def refresh_user_session(
     ).scalar_one_or_none()
 
     if user_session is None:
+        await record_audit_event(
+            session,
+            action="auth.refresh",
+            entity_type="session",
+            entity_id="",
+            outcome="denied",
+            ip_address=ip_address,
+            metadata={"reason": "invalid_refresh_token"},
+        )
+        await session.commit()
         raise AuthenticationError("Refresh token is invalid.")
     if user_session.revoked_at is not None:
+        await record_audit_event(
+            session,
+            action="auth.refresh",
+            entity_type="session",
+            entity_id=str(user_session.id),
+            organization_id=user_session.active_organization_id,
+            actor_user_id=user_session.user_id,
+            outcome="denied",
+            ip_address=ip_address,
+            metadata={"reason": "session_revoked"},
+        )
+        await session.commit()
         raise AuthenticationError("Session has been revoked.")
     if _as_utc(user_session.expires_at) <= datetime.now(UTC):
+        await record_audit_event(
+            session,
+            action="auth.refresh",
+            entity_type="session",
+            entity_id=str(user_session.id),
+            organization_id=user_session.active_organization_id,
+            actor_user_id=user_session.user_id,
+            outcome="denied",
+            ip_address=ip_address,
+            metadata={"reason": "refresh_expired"},
+        )
+        await session.commit()
         raise AuthenticationError("Refresh token has expired.")
     if not user_session.user.is_active:
+        await record_audit_event(
+            session,
+            action="auth.refresh",
+            entity_type="session",
+            entity_id=str(user_session.id),
+            organization_id=user_session.active_organization_id,
+            actor_user_id=user_session.user_id,
+            outcome="denied",
+            ip_address=ip_address,
+            metadata={"reason": "account_disabled"},
+        )
+        await session.commit()
         raise AuthenticationError("Account is disabled.")
 
     new_refresh_token = generate_opaque_token()

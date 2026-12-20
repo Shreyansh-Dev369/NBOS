@@ -229,6 +229,10 @@ async def execute_mcp_tool(
             raise ValidationError(
                 f"Arguments do not satisfy MCP tool schema for '{tool_name}': {exc.message}"
             ) from exc
+        except jsonschema.SchemaError as exc:
+            raise ValidationError(
+                f"MCP tool '{tool_name}' defines an invalid JSON schema: {exc.message}"
+            ) from exc
 
     started = time.perf_counter()
     try:
@@ -268,6 +272,16 @@ async def execute_mcp_tool(
         raise _classify_mcp_exception(exc, f"MCP tool execution '{tool_name}' failed") from exc
 
 
+def _sanitize_structured_value(val: Any) -> Any:
+    if isinstance(val, str):
+        return redact_secrets(val)
+    if isinstance(val, list):
+        return [_sanitize_structured_value(v) for v in val[:100]]
+    if isinstance(val, dict):
+        return {str(k): _sanitize_structured_value(v) for k, v in val.items()}
+    return val
+
+
 async def _invoke_session_tool(
     session: ClientSession,
     tool_name: str,
@@ -289,6 +303,7 @@ async def _invoke_session_tool(
     safe_text, truncated = sanitize_tool_output(joined, max_bytes=32_768)
     structured_safe = res.structuredContent
     if structured_safe is not None:
+        structured_safe = _sanitize_structured_value(structured_safe)
         serialized_struct = json.dumps(structured_safe, default=str)
         if len(serialized_struct.encode("utf-8")) > 32_768:
             structured_safe = {"truncated": True}

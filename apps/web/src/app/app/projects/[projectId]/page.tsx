@@ -774,7 +774,11 @@ function ProjectDetailInner() {
         <Badge tone={t.is_overdue ? "danger" : getStatusBadgeTone(t.status)}>
           {t.is_overdue ? "overdue" : formatEnumLabel(t.status)}
         </Badge>
-        {effectiveCanEdit && t.status !== "completed" && (
+        {effectiveCanEdit &&
+          hasPermission("tasks.write") &&
+          t.status !== "completed" &&
+          t.status !== "cancelled" &&
+          t.status !== "blocked" && (
           <Button
             size="sm"
             variant="secondary"

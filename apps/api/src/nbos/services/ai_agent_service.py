@@ -394,6 +394,17 @@ async def run_specialist_agent(
         run.latency_ms = int((time.perf_counter() - started) * 1000)
         run.error_message = exc.message
         run.completed_at = datetime.now(UTC)
+        await record_audit_event(
+            session,
+            action="ai.agent.run",
+            entity_type="ai_agent_run",
+            entity_id=str(run.id),
+            organization_id=tenant.organization_id,
+            actor_user_id=tenant.user_id,
+            outcome="failure",
+            ip_address=ip_address,
+            metadata={"agent_code": spec.agent_code, "status": "unconfigured"},
+        )
         await session.commit()
         raise
     except AppError as exc:
@@ -412,6 +423,17 @@ async def run_specialist_agent(
         run.latency_ms = int((time.perf_counter() - started) * 1000)
         run.error_message = exc.message
         run.completed_at = datetime.now(UTC)
+        await record_audit_event(
+            session,
+            action="ai.agent.run",
+            entity_type="ai_agent_run",
+            entity_id=str(run.id),
+            organization_id=tenant.organization_id,
+            actor_user_id=tenant.user_id,
+            outcome="failure",
+            ip_address=ip_address,
+            metadata={"agent_code": spec.agent_code, "status": "failed"},
+        )
         await session.commit()
         raise
 
@@ -526,8 +548,14 @@ async def list_agent_runs(
     if agent_code:
         stmt = stmt.where(AIAgentRun.agent_code == agent_code)
     rows = (await session.execute(stmt)).scalars().all()
+    authorized_rows = [
+        r
+        for r in rows
+        if r.agent_code in SPECIALIST_AGENTS
+        and is_agent_authorized_for_tenant(SPECIALIST_AGENTS[r.agent_code], tenant)
+    ]
     prop_ids: list[uuid.UUID] = []
-    for r in rows:
+    for r in authorized_rows:
         for pid_s in r.proposed_action_ids_json or []:
             try:
                 prop_ids.append(uuid.UUID(str(pid_s)))
@@ -544,7 +572,7 @@ async def list_agent_runs(
             )
         ).scalars().all()
         prop_map = {p.id: _to_proposal_read(p) for p in props}
-    return [_agent_run_to_read(r, prop_map) for r in rows]
+    return [_agent_run_to_read(r, prop_map) for r in authorized_rows]
 
 
 async def get_agent_run_detail(
@@ -560,6 +588,11 @@ async def get_agent_run_detail(
     ).scalar_one_or_none()
     if run is None:
         raise NotFoundError("Agent execution run was not found.")
+    spec = get_agent_definition(run.agent_code)
+    if not is_agent_authorized_for_tenant(spec, tenant):
+        raise AuthorizationError(
+            f"Agent '{spec.agent_code}' requires permission '{spec.required_permission}'."
+        )
     props = (
         await session.execute(
             select(AIActionProposal).where(

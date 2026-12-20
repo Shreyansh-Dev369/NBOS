@@ -697,7 +697,7 @@ function AIAgentsInner() {
                                   className="rounded border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-1)] px-3 py-2 text-[var(--nbos-ink-secondary)]"
                                 >
                                   <span className="nbos-mono font-semibold text-[var(--nbos-ink-primary)]">
-                                    #{String(step.step ?? i + 1)} {String(step.phase ?? "")}
+                                    #{String(step.step ?? i + 1)} {String(step.name ?? step.phase ?? "")}
                                   </span>{" "}
                                   — {JSON.stringify(step)}
                                 </li>
@@ -758,6 +758,11 @@ function AIAgentsInner() {
                                     </div>
                                   )}
                                 </div>
+                                {prop.preview_summary && (
+                                  <p className="mt-1 text-xs font-medium text-[var(--nbos-ink-primary)]">
+                                    {prop.preview_summary}
+                                  </p>
+                                )}
                                 {prop.reason && (
                                   <p className="mt-1 text-xs text-[var(--nbos-ink-secondary)]">
                                     {prop.reason}

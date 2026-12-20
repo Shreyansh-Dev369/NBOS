@@ -8,9 +8,44 @@ from typing import Any
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from nbos.ai.security import redact_secrets
 from nbos.core.logging import get_request_id
 from nbos.db.models import AuditEvent
 from nbos.db.repository import TenantContext
+
+_SENSITIVE_META_KEYS: frozenset[str] = frozenset(
+    {
+        "password",
+        "current_password",
+        "new_password",
+        "secret",
+        "api_key",
+        "access_token",
+        "refresh_token",
+        "token",
+        "authorization",
+        "auth_secret",
+        "cookie",
+    }
+)
+
+
+def _sanitize_audit_value(val: Any) -> Any:
+    if isinstance(val, str):
+        return redact_secrets(val)
+    if isinstance(val, list):
+        return [_sanitize_audit_value(v) for v in val[:50]]
+    if isinstance(val, dict):
+        cleaned: dict[str, Any] = {}
+        for k, v in val.items():
+            key_str = str(k)
+            low = key_str.lower()
+            if any(s in low for s in _SENSITIVE_META_KEYS):
+                cleaned[key_str] = "[REDACTED]"
+            else:
+                cleaned[key_str] = _sanitize_audit_value(v)
+        return cleaned
+    return val
 
 
 async def record_audit_event(
@@ -26,6 +61,7 @@ async def record_audit_event(
     metadata: dict[str, Any] | None = None,
 ) -> AuditEvent:
     """Append an immutable audit log entry within the caller's transaction."""
+    safe_meta = _sanitize_audit_value(metadata or {})
     event = AuditEvent(
         organization_id=organization_id,
         actor_user_id=actor_user_id,
@@ -35,7 +71,7 @@ async def record_audit_event(
         outcome=outcome,
         request_id=get_request_id(),
         ip_address=ip_address,
-        metadata_json=metadata or {},
+        metadata_json=safe_meta if isinstance(safe_meta, dict) else {},
     )
     session.add(event)
     await session.flush()
@@ -47,6 +83,8 @@ async def list_audit_events(
     *,
     tenant: TenantContext,
     action: str | None = None,
+    outcome: str | None = None,
+    entity_type: str | None = None,
     limit: int = 50,
     offset: int = 0,
 ) -> tuple[list[AuditEvent], int]:
@@ -58,6 +96,12 @@ async def list_audit_events(
     if action:
         base = base.where(AuditEvent.action == action)
         count_stmt = count_stmt.where(AuditEvent.action == action)
+    if outcome:
+        base = base.where(AuditEvent.outcome == outcome)
+        count_stmt = count_stmt.where(AuditEvent.outcome == outcome)
+    if entity_type:
+        base = base.where(AuditEvent.entity_type == entity_type)
+        count_stmt = count_stmt.where(AuditEvent.entity_type == entity_type)
 
     total = int((await session.execute(count_stmt)).scalar_one())
     rows = (

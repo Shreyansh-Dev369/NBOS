@@ -8,7 +8,8 @@ from decimal import Decimal
 from typing import Any
 
 from sqlalchemy import func, select
-from sqlalchemy.ext.asyncio import AsyncSession
+from sqlalchemy.engine import Engine
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession
 
 from nbos.ai.registry import estimate_cost_usd
 from nbos.core.errors import QuotaExceededError
@@ -32,6 +33,49 @@ async def get_tenant_ai_policy(
             select(AITenantPolicy).where(AITenantPolicy.organization_id == organization_id)
         )
     ).scalar_one_or_none()
+
+
+async def _record_quota_block(
+    session: AsyncSession,
+    *,
+    organization_id: uuid.UUID,
+    actor_user_id: uuid.UUID,
+    action_type: str,
+    prompt_summary: str,
+) -> None:
+    """Persist quota rejection telemetry without committing active outer PostgreSQL transactions."""
+    bind = session.get_bind()
+    if bind.dialect.name == "postgresql" and isinstance(bind, Engine):
+        async with AsyncSession(bind=AsyncEngine(bind), expire_on_commit=False) as isolated:
+            await record_ai_execution(
+                isolated,
+                organization_id=organization_id,
+                actor_user_id=actor_user_id,
+                provider="policy",
+                model="quota",
+                request_type="quota_check",
+                action_type=action_type,
+                prompt_summary=prompt_summary,
+                status="blocked_quota",
+                error_code="ai_quota_exceeded",
+            )
+            await isolated.commit()
+        return
+
+    await record_ai_execution(
+        session,
+        organization_id=organization_id,
+        actor_user_id=actor_user_id,
+        provider="policy",
+        model="quota",
+        request_type="quota_check",
+        action_type=action_type,
+        prompt_summary=prompt_summary,
+        status="blocked_quota",
+        error_code="ai_quota_exceeded",
+    )
+    if not session.in_nested_transaction():
+        await session.commit()
 
 
 async def enforce_tenant_ai_quota(
@@ -59,19 +103,13 @@ async def enforce_tenant_ai_quota(
             ).scalar_one()
         )
         if daily_count >= policy.daily_request_limit:
-            await record_ai_execution(
+            await _record_quota_block(
                 session,
                 organization_id=organization_id,
                 actor_user_id=actor_user_id,
-                provider="policy",
-                model="quota",
-                request_type="quota_check",
                 action_type="quota.daily_limit",
                 prompt_summary="Blocked request exceeding 24h limit",
-                status="blocked_quota",
-                error_code="ai_quota_exceeded",
             )
-            await session.commit()
             raise QuotaExceededError(
                 f"Daily AI request limit ({policy.daily_request_limit}) reached for organization.",
                 details={"daily_request_limit": policy.daily_request_limit, "used": daily_count},
@@ -90,19 +128,13 @@ async def enforce_tenant_ai_quota(
             ).scalar_one()
         )
         if month_tokens >= policy.monthly_token_limit:
-            await record_ai_execution(
+            await _record_quota_block(
                 session,
                 organization_id=organization_id,
                 actor_user_id=actor_user_id,
-                provider="policy",
-                model="quota",
-                request_type="quota_check",
                 action_type="quota.monthly_tokens",
                 prompt_summary="Blocked request exceeding monthly token budget",
-                status="blocked_quota",
-                error_code="ai_quota_exceeded",
             )
-            await session.commit()
             raise QuotaExceededError(
                 f"Monthly AI token limit ({policy.monthly_token_limit}) reached for organization.",
                 details={"monthly_token_limit": policy.monthly_token_limit, "used": month_tokens},

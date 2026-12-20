@@ -62,6 +62,7 @@ export function QuickCreateModal({
   const [error, setError] = useState<string | null>(null);
   const [projects, setProjects] = useState<ProjectRead[]>([]);
   const [orgTimezone, setOrgTimezone] = useState<string>("UTC");
+  const [orgCurrency, setOrgCurrency] = useState<string>(currency);
 
   const canReadProjects = isModuleEnabled("projects") && hasPermission("projects.read");
 
@@ -79,6 +80,7 @@ export function QuickCreateModal({
       ]);
       if (!active) return;
       if (orgData?.timezone) setOrgTimezone(orgData.timezone);
+      if (orgData?.currency) setOrgCurrency(orgData.currency);
       setProjects(projData?.items ?? []);
     })();
     return () => {
@@ -154,7 +156,7 @@ export function QuickCreateModal({
           body: JSON.stringify({
             kind: String(fd.get("tx_kind") || "expense"),
             amount: String(fd.get("amount") || "0.00").trim(),
-            currency,
+            currency: orgCurrency,
             transaction_date: String(
               fd.get("transaction_date") || formatLocalDateKey(new Date())
             ),

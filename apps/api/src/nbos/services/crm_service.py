@@ -79,7 +79,11 @@ from nbos.services.project_service import (
     get_project_detail,
     list_projects,
 )
-from nbos.services.task_service import _to_task_read, create_task_internal
+from nbos.services.task_service import (
+    _to_task_read,
+    accessible_task_clause,
+    create_task_internal,
+)
 from nbos.services.workflow_service import dispatch_workflow_event
 
 _DEFAULT_STAGES: tuple[tuple[str, str, int, bool, bool], ...] = (
@@ -538,13 +542,16 @@ async def update_company(
     if company is None:
         raise NotFoundError("Company was not found.")
 
-    if payload.owner_user_id is not None:
-        await _validate_owner(
-            session,
-            organization_id=tenant.organization_id,
-            user_id=payload.owner_user_id,
-        )
-        company.owner_user_id = payload.owner_user_id
+    if "owner_user_id" in payload.model_fields_set:
+        if payload.owner_user_id is None:
+            company.owner_user_id = None
+        else:
+            await _validate_owner(
+                session,
+                organization_id=tenant.organization_id,
+                user_id=payload.owner_user_id,
+            )
+            company.owner_user_id = payload.owner_user_id
     if payload.name is not None:
         new_name = payload.name.strip()
         if new_name.lower() != company.name.lower():
@@ -568,13 +575,16 @@ async def update_company(
         company.email = normalize_optional_email(payload.email)
     if payload.phone is not None:
         company.phone = normalize_optional_phone(payload.phone)
-    if payload.erp_customer_id is not None:
-        cust = await TenantScopedRepository(session, ERPCustomer).get_by_id(
-            tenant, payload.erp_customer_id
-        )
-        if cust is None:
-            raise ValidationError("Customer does not belong to this organization.")
-        company.erp_customer_id = payload.erp_customer_id
+    if "erp_customer_id" in payload.model_fields_set:
+        if payload.erp_customer_id is None:
+            company.erp_customer_id = None
+        else:
+            cust = await TenantScopedRepository(session, ERPCustomer).get_by_id(
+                tenant, payload.erp_customer_id
+            )
+            if cust is None:
+                raise ValidationError("Customer does not belong to this organization.")
+            company.erp_customer_id = payload.erp_customer_id
 
     await record_audit_event(
         session,
@@ -804,13 +814,16 @@ async def update_contact(
     if contact is None:
         raise NotFoundError("Contact was not found.")
 
-    if payload.owner_user_id is not None:
-        await _validate_owner(
-            session,
-            organization_id=tenant.organization_id,
-            user_id=payload.owner_user_id,
-        )
-        contact.owner_user_id = payload.owner_user_id
+    if "owner_user_id" in payload.model_fields_set:
+        if payload.owner_user_id is None:
+            contact.owner_user_id = None
+        else:
+            await _validate_owner(
+                session,
+                organization_id=tenant.organization_id,
+                user_id=payload.owner_user_id,
+            )
+            contact.owner_user_id = payload.owner_user_id
     if payload.email is not None:
         clean_email = normalize_optional_email(payload.email)
         if clean_email and clean_email != contact.email:
@@ -828,20 +841,26 @@ async def update_contact(
         contact.email = clean_email
     if payload.phone is not None:
         contact.phone = normalize_optional_phone(payload.phone)
-    if payload.company_id is not None:
-        comp = await TenantScopedRepository(session, CRMCompany).get_by_id(
-            tenant, payload.company_id
-        )
-        if comp is None:
-            raise ValidationError("Company does not belong to this organization.")
-        contact.company_id = payload.company_id
-    if payload.erp_customer_id is not None:
-        cust = await TenantScopedRepository(session, ERPCustomer).get_by_id(
-            tenant, payload.erp_customer_id
-        )
-        if cust is None:
-            raise ValidationError("Customer does not belong to this organization.")
-        contact.erp_customer_id = payload.erp_customer_id
+    if "company_id" in payload.model_fields_set:
+        if payload.company_id is None:
+            contact.company_id = None
+        else:
+            comp = await TenantScopedRepository(session, CRMCompany).get_by_id(
+                tenant, payload.company_id
+            )
+            if comp is None:
+                raise ValidationError("Company does not belong to this organization.")
+            contact.company_id = payload.company_id
+    if "erp_customer_id" in payload.model_fields_set:
+        if payload.erp_customer_id is None:
+            contact.erp_customer_id = None
+        else:
+            cust = await TenantScopedRepository(session, ERPCustomer).get_by_id(
+                tenant, payload.erp_customer_id
+            )
+            if cust is None:
+                raise ValidationError("Customer does not belong to this organization.")
+            contact.erp_customer_id = payload.erp_customer_id
 
     for field in ("first_name", "last_name", "job_title", "notes"):
         val = getattr(payload, field)
@@ -1068,24 +1087,27 @@ async def update_lead(
         raise NotFoundError("Lead was not found.")
 
     previous_owner = lead.owner_user_id
-    if payload.owner_user_id is not None:
-        await _validate_owner(
-            session,
-            organization_id=tenant.organization_id,
-            user_id=payload.owner_user_id,
-        )
-        lead.owner_user_id = payload.owner_user_id
-        if payload.owner_user_id != previous_owner and payload.owner_user_id != tenant.user_id:
-            await create_notification_if_absent(
+    if "owner_user_id" in payload.model_fields_set:
+        if payload.owner_user_id is None:
+            lead.owner_user_id = None
+        else:
+            await _validate_owner(
                 session,
                 organization_id=tenant.organization_id,
-                recipient_user_id=payload.owner_user_id,
-                category="crm",
-                title=f"Lead assigned: {lead.full_name}",
-                body=lead.company_name or lead.source,
-                action_url=f"/app/crm/leads/{lead.id}",
-                required_permission="crm.read",
+                user_id=payload.owner_user_id,
             )
+            lead.owner_user_id = payload.owner_user_id
+            if payload.owner_user_id != previous_owner and payload.owner_user_id != tenant.user_id:
+                await create_notification_if_absent(
+                    session,
+                    organization_id=tenant.organization_id,
+                    recipient_user_id=payload.owner_user_id,
+                    category="crm",
+                    title=f"Lead assigned: {lead.full_name}",
+                    body=lead.company_name or lead.source,
+                    action_url=f"/app/crm/leads/{lead.id}",
+                    required_permission="crm.read",
+                )
 
     for field in ("full_name", "company_name", "job_title", "source", "notes"):
         val = getattr(payload, field)
@@ -1500,9 +1522,23 @@ async def create_deal(
     payload: CRMDealCreate,
     ip_address: str,
 ) -> CRMDealRead:
-    pipeline = await ensure_default_pipeline(
-        session, organization_id=tenant.organization_id
-    )
+    if payload.pipeline_id is not None:
+        pipeline = (
+            await session.execute(
+                select(CRMPipeline)
+                .where(
+                    CRMPipeline.id == payload.pipeline_id,
+                    CRMPipeline.organization_id == tenant.organization_id,
+                )
+                .options(selectinload(CRMPipeline.stages))
+            )
+        ).scalar_one_or_none()
+        if pipeline is None:
+            raise ValidationError("Pipeline does not belong to this organization.")
+    else:
+        pipeline = await ensure_default_pipeline(
+            session, organization_id=tenant.organization_id
+        )
     owner_id = payload.owner_user_id or tenant.user_id
     await _validate_owner(
         session, organization_id=tenant.organization_id, user_id=owner_id
@@ -1518,10 +1554,16 @@ async def create_deal(
                 )
             )
         ).scalar_one_or_none()
-        if stage is None:
-            raise ValidationError("Pipeline stage does not belong to this organization.")
+        if stage is None or (
+            payload.pipeline_id is not None and stage.pipeline_id != pipeline.id
+        ):
+            raise ValidationError(
+                "Pipeline stage does not belong to this organization or pipeline."
+            )
     else:
-        stage = pipeline.stages[0]
+        if not pipeline.stages:
+            raise ValidationError("Selected CRM pipeline has no stages.")
+        stage = sorted(pipeline.stages, key=lambda s: s.sort_order)[0]
 
     if (
         payload.company_id is not None
@@ -1596,6 +1638,21 @@ async def create_deal(
         ip_address=ip_address,
         metadata={"value_amount": str(deal.value_amount), "stage": stage.code},
     )
+    if deal_status == "won":
+        await dispatch_workflow_event(
+            session,
+            organization_id=tenant.organization_id,
+            tenant=tenant,
+            event_type="deal.won",
+            event_id=f"deal.won:{deal.id}:{stage.id}",
+            payload={
+                "deal_id": str(deal.id),
+                "title": deal.title,
+                "amount": str(deal.value_amount),
+                "currency": deal.currency,
+                "stage": stage.name,
+            },
+        )
     await session.commit()
     return _to_deal_read(await _load_deal_row(session, deal.id))
 
@@ -1680,53 +1737,65 @@ async def update_deal(
     if payload.probability is not None:
         deal.probability = payload.probability
 
-    if payload.company_id is not None:
-        comp = await TenantScopedRepository(session, CRMCompany).get_by_id(
-            tenant, payload.company_id
-        )
-        if comp is None:
-            raise ValidationError("Company does not belong to this organization.")
-        deal.company_id = payload.company_id
-        if deal.erp_customer_id is None and comp.erp_customer_id is not None:
-            deal.erp_customer_id = comp.erp_customer_id
+    if "company_id" in payload.model_fields_set:
+        if payload.company_id is None:
+            deal.company_id = None
+        else:
+            comp = await TenantScopedRepository(session, CRMCompany).get_by_id(
+                tenant, payload.company_id
+            )
+            if comp is None:
+                raise ValidationError("Company does not belong to this organization.")
+            deal.company_id = payload.company_id
+            if deal.erp_customer_id is None and comp.erp_customer_id is not None:
+                deal.erp_customer_id = comp.erp_customer_id
 
-    if payload.contact_id is not None:
-        cont = await TenantScopedRepository(session, CRMContact).get_by_id(
-            tenant, payload.contact_id
-        )
-        if cont is None:
-            raise ValidationError("Contact does not belong to this organization.")
-        deal.contact_id = payload.contact_id
-        if deal.erp_customer_id is None and cont.erp_customer_id is not None:
-            deal.erp_customer_id = cont.erp_customer_id
+    if "contact_id" in payload.model_fields_set:
+        if payload.contact_id is None:
+            deal.contact_id = None
+        else:
+            cont = await TenantScopedRepository(session, CRMContact).get_by_id(
+                tenant, payload.contact_id
+            )
+            if cont is None:
+                raise ValidationError("Contact does not belong to this organization.")
+            deal.contact_id = payload.contact_id
+            if deal.erp_customer_id is None and cont.erp_customer_id is not None:
+                deal.erp_customer_id = cont.erp_customer_id
 
-    if payload.erp_customer_id is not None:
-        cust = await TenantScopedRepository(session, ERPCustomer).get_by_id(
-            tenant, payload.erp_customer_id
-        )
-        if cust is None:
-            raise ValidationError("Customer does not belong to this organization.")
-        deal.erp_customer_id = payload.erp_customer_id
+    if "erp_customer_id" in payload.model_fields_set:
+        if payload.erp_customer_id is None:
+            deal.erp_customer_id = None
+        else:
+            cust = await TenantScopedRepository(session, ERPCustomer).get_by_id(
+                tenant, payload.erp_customer_id
+            )
+            if cust is None:
+                raise ValidationError("Customer does not belong to this organization.")
+            deal.erp_customer_id = payload.erp_customer_id
 
     previous_owner = deal.owner_user_id
-    if payload.owner_user_id is not None:
-        await _validate_owner(
-            session,
-            organization_id=tenant.organization_id,
-            user_id=payload.owner_user_id,
-        )
-        deal.owner_user_id = payload.owner_user_id
-        if payload.owner_user_id != previous_owner and payload.owner_user_id != tenant.user_id:
-            await create_notification_if_absent(
+    if "owner_user_id" in payload.model_fields_set:
+        if payload.owner_user_id is None:
+            deal.owner_user_id = None
+        else:
+            await _validate_owner(
                 session,
                 organization_id=tenant.organization_id,
-                recipient_user_id=payload.owner_user_id,
-                category="crm",
-                title=f"Deal assigned: {deal.title}",
-                body=f"{deal.currency} {deal.value_amount}",
-                action_url=f"/app/crm/deals/{deal.id}",
-                required_permission="crm.read",
+                user_id=payload.owner_user_id,
             )
+            deal.owner_user_id = payload.owner_user_id
+            if payload.owner_user_id != previous_owner and payload.owner_user_id != tenant.user_id:
+                await create_notification_if_absent(
+                    session,
+                    organization_id=tenant.organization_id,
+                    recipient_user_id=payload.owner_user_id,
+                    category="crm",
+                    title=f"Deal assigned: {deal.title}",
+                    body=f"{deal.currency} {deal.value_amount}",
+                    action_url=f"/app/crm/deals/{deal.id}",
+                    required_permission="crm.read",
+                )
 
     if payload.stage_id is not None and payload.stage_id != deal.stage_id:
         new_stage = (
@@ -1739,6 +1808,19 @@ async def update_deal(
         ).scalar_one_or_none()
         if new_stage is None:
             raise ValidationError("Target pipeline stage does not belong to this organization.")
+        if deal.status == "won" and not new_stage.is_won:
+            linked_proj_id = (
+                await session.execute(
+                    select(Project.id).where(
+                        Project.organization_id == tenant.organization_id,
+                        Project.source_deal_id == deal.id,
+                    )
+                )
+            ).scalar_one_or_none()
+            if linked_proj_id is not None:
+                raise ConflictError(
+                    "Won deals with a linked delivery project cannot move out of a won stage."
+                )
         old_stage_name = deal.stage.name
         deal.stage_id = new_stage.id
         deal.pipeline_id = new_stage.pipeline_id
@@ -1998,6 +2080,7 @@ async def add_interaction(
     entity_id: uuid.UUID,
     payload: CRMInteractionCreate,
     ip_address: str,
+    commit: bool = True,
 ) -> CRMInteractionRead:
     await _ensure_crm_entity_exists(
         session, tenant=tenant, entity_type=entity_type, entity_id=entity_id
@@ -2030,7 +2113,10 @@ async def add_interaction(
         ip_address=ip_address,
         metadata={"interaction_type": inter.interaction_type},
     )
-    await session.commit()
+    if commit:
+        await session.commit()
+    else:
+        await session.flush()
 
     loaded = (
         await session.execute(
@@ -2050,7 +2136,10 @@ async def create_crm_followup_task(
     entity_id: uuid.UUID,
     payload: CRMFollowUpTaskCreate,
     ip_address: str,
+    commit: bool = True,
 ) -> TaskRead:
+    if "tasks" not in tenant.enabled_modules or "tasks.write" not in tenant.permissions:
+        raise AuthorizationError("Permission 'tasks.write' is required to create follow-up tasks.")
     entity_label = await _ensure_crm_entity_exists(
         session, tenant=tenant, entity_type=entity_type, entity_id=entity_id
     )
@@ -2103,7 +2192,10 @@ async def create_crm_followup_task(
             action_url=f"/app/tasks/{task.id}",
             required_permission="tasks.read",
         )
-    await session.commit()
+    if commit:
+        await session.commit()
+    else:
+        await session.flush()
 
     loaded = (
         await session.execute(
@@ -2136,14 +2228,17 @@ async def list_crm_activities(
 
     now_utc = datetime.now(UTC)
     horizon = now_utc + timedelta(days=7)
+    followup_stmt = select(Task).where(
+        Task.organization_id == tenant.organization_id,
+        Task.source_module == "crm",
+        Task.status.notin_(("completed", "cancelled")),
+    )
+    fu_clause = accessible_task_clause(tenant)
+    if fu_clause is not None:
+        followup_stmt = followup_stmt.where(fu_clause)
     followup_tasks = (
         await session.execute(
-            select(Task)
-            .where(
-                Task.organization_id == tenant.organization_id,
-                Task.source_module == "crm",
-                Task.status != "completed",
-            )
+            followup_stmt
             .options(
                 selectinload(Task.assignee),
                 selectinload(Task.label_links).selectinload(TaskLabelLink.label),
@@ -2200,15 +2295,15 @@ async def get_crm_analytics(
 
     now_utc = datetime.now(UTC)
     horizon = now_utc + timedelta(days=7)
-    followup_due_rows = (
-        await session.execute(
-            select(Task.due_at).where(
-                Task.organization_id == tenant.organization_id,
-                Task.source_module == "crm",
-                Task.status != "completed",
-            )
-        )
-    ).scalars().all()
+    followup_due_stmt = select(Task.due_at).where(
+        Task.organization_id == tenant.organization_id,
+        Task.source_module == "crm",
+        Task.status.notin_(("completed", "cancelled")),
+    )
+    dues_clause = accessible_task_clause(tenant)
+    if dues_clause is not None:
+        followup_due_stmt = followup_due_stmt.where(dues_clause)
+    followup_due_rows = (await session.execute(followup_due_stmt)).scalars().all()
 
     upcoming_followups = 0
     overdue_followups = 0

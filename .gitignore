@@ -23,6 +23,8 @@ apps/web/next-env.d.ts
 
 # Environment & local secrets
 .env
+.env.*
+!.env.example
 .env.local
 .env.*.local
 *.pem

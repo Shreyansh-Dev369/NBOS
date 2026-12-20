@@ -5,6 +5,7 @@ from __future__ import annotations
 import uuid
 from collections import deque
 from datetime import UTC, date, datetime, timedelta
+from typing import Any
 
 from sqlalchemy import ColumnElement, asc, case, desc, func, inspect, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -13,10 +14,17 @@ from sqlalchemy.orm import selectinload
 from nbos.core.errors import (
     AuthorizationError,
     ConflictError,
+    ModuleDisabledError,
     NotFoundError,
     ValidationError,
 )
 from nbos.db.models import (
+    CRMCompany,
+    CRMContact,
+    CRMDeal,
+    CRMLead,
+    ERPSaleRecord,
+    FinanceInvoice,
     Membership,
     Project,
     ProjectActivity,
@@ -136,6 +144,8 @@ async def _validate_project_link(
     milestone_id: uuid.UUID | None,
     require_write: bool = True,
 ) -> tuple[Project, ProjectMilestone | None]:
+    if "projects" not in tenant.enabled_modules:
+        raise ModuleDisabledError("projects")
     project = (
         await session.execute(
             select(Project)
@@ -236,7 +246,7 @@ async def batch_task_extras(
             .where(
                 TaskDependency.organization_id == organization_id,
                 TaskDependency.task_id.in_(task_ids),
-                Task.status != "completed",
+                Task.status.notin_(("completed", "cancelled")),
             )
             .distinct()
         )
@@ -477,6 +487,35 @@ async def create_task_internal(
             source_module = "projects"
             source_entity_type = "project"
             source_entity_id = project.id
+    elif source_entity_id is not None and source_entity_type:
+        norm_type = source_entity_type.strip().lower()
+        entity_model_map: dict[str, Any] = {
+            "lead": CRMLead,
+            "crm_lead": CRMLead,
+            "deal": CRMDeal,
+            "crm_deal": CRMDeal,
+            "contact": CRMContact,
+            "crm_contact": CRMContact,
+            "company": CRMCompany,
+            "crm_company": CRMCompany,
+            "project": Project,
+            "erp_sale": ERPSaleRecord,
+            "finance_invoice": FinanceInvoice,
+        }
+        target_model = entity_model_map.get(norm_type)
+        if target_model is not None:
+            owned = (
+                await session.execute(
+                    select(target_model.id).where(
+                        target_model.id == source_entity_id,
+                        target_model.organization_id == tenant.organization_id,
+                    )
+                )
+            ).scalar_one_or_none()
+            if owned is None:
+                raise ValidationError(
+                    "Referenced source entity does not belong to this organization."
+                )
 
     _validate_task_dates(payload.start_date, payload.due_at, tenant.organization_timezone)
 
@@ -597,11 +636,15 @@ async def create_task(
     tenant: TenantContext,
     payload: TaskCreate,
     ip_address: str,
+    commit: bool = True,
 ) -> TaskRead:
     task = await create_task_internal(
         session, tenant=tenant, payload=payload, ip_address=ip_address
     )
-    await session.commit()
+    if commit:
+        await session.commit()
+    else:
+        await session.flush()
     loaded = await _load_task_with_relations(
         session, organization_id=tenant.organization_id, task_id=task.id
     )
@@ -911,6 +954,7 @@ async def update_task(
     task_id: uuid.UUID,
     payload: TaskUpdate,
     ip_address: str,
+    commit: bool = True,
 ) -> TaskRead:
     task = await _require_task_access(
         session, tenant=tenant, task_id=task_id, require_write=True
@@ -975,6 +1019,17 @@ async def update_task(
                 task.source_module = "tasks"
                 task.source_entity_type = ""
                 task.source_entity_id = None
+            child_subs = (
+                await session.execute(
+                    select(Task).where(
+                        Task.organization_id == tenant.organization_id,
+                        Task.parent_task_id == task.id,
+                    )
+                )
+            ).scalars().all()
+            for sub in child_subs:
+                sub.project_id = None
+                sub.milestone_id = None
             changes.append("unlinked from project")
     elif payload.project_id is not None and payload.project_id != task.project_id:
         project, _ = await _validate_project_link(
@@ -990,6 +1045,17 @@ async def update_task(
             task.source_module = "projects"
             task.source_entity_type = "project"
             task.source_entity_id = project.id
+        child_subs = (
+            await session.execute(
+                select(Task).where(
+                    Task.organization_id == tenant.organization_id,
+                    Task.parent_task_id == task.id,
+                )
+            )
+        ).scalars().all()
+        for sub in child_subs:
+            sub.project_id = project.id
+            sub.milestone_id = None
         changes.append(f"project->{project.code}")
     elif payload.clear_milestone:
         if task.milestone_id is not None:
@@ -1079,7 +1145,7 @@ async def update_task(
                     .where(
                         TaskDependency.organization_id == tenant.organization_id,
                         TaskDependency.task_id == task.id,
-                        Task.status != "completed",
+                        Task.status.notin_(("completed", "cancelled")),
                     )
                 )
             ).scalars().all()
@@ -1244,7 +1310,10 @@ async def update_task(
                 tenant=tenant,
             )
 
-    await session.commit()
+    if commit:
+        await session.commit()
+    else:
+        await session.flush()
     loaded = await _load_task_with_relations(
         session, organization_id=tenant.organization_id, task_id=task.id
     )
@@ -1273,13 +1342,25 @@ async def delete_task(
         session, tenant=tenant, task_id=task_id, require_write=True
     )
 
+    subtask_ids = list(
+        (
+            await session.execute(
+                select(Task.id).where(
+                    Task.organization_id == tenant.organization_id,
+                    Task.parent_task_id == task.id,
+                )
+            )
+        ).scalars().all()
+    )
+    target_ids = [task.id, *subtask_ids]
     dependents = (
         await session.execute(
             select(Task.title)
             .join(TaskDependency, TaskDependency.task_id == Task.id)
             .where(
                 TaskDependency.organization_id == tenant.organization_id,
-                TaskDependency.depends_on_task_id == task.id,
+                TaskDependency.depends_on_task_id.in_(target_ids),
+                TaskDependency.task_id.notin_(target_ids),
             )
         )
     ).scalars().all()
@@ -1434,6 +1515,15 @@ async def update_task_comment(
                 metadata_json={"comment_id": str(comment.id)},
             )
         )
+        await record_audit_event(
+            session,
+            action="task.comment.update",
+            entity_type="task",
+            entity_id=str(task_id),
+            organization_id=tenant.organization_id,
+            actor_user_id=tenant.user_id,
+            metadata={"comment_id": str(comment.id)},
+        )
         await session.commit()
         await session.refresh(comment)
 
@@ -1485,6 +1575,15 @@ async def delete_task_comment(
             event_type="task.comment_deleted",
             summary="Deleted a comment",
         )
+    )
+    await record_audit_event(
+        session,
+        action="task.comment.delete",
+        entity_type="task",
+        entity_id=str(task_id),
+        organization_id=tenant.organization_id,
+        actor_user_id=tenant.user_id,
+        metadata={"comment_id": str(comment_id)},
     )
     await session.commit()
 
@@ -1556,6 +1655,15 @@ async def add_task_dependency(
             metadata_json={"depends_on_task_id": str(blocker.id)},
         )
     )
+    await record_audit_event(
+        session,
+        action="task.dependency.add",
+        entity_type="task",
+        entity_id=str(task.id),
+        organization_id=tenant.organization_id,
+        actor_user_id=tenant.user_id,
+        metadata={"depends_on_task_id": str(blocker.id)},
+    )
     await session.commit()
     await session.refresh(dep)
 
@@ -1598,6 +1706,15 @@ async def remove_task_dependency(
             summary="Removed blocking dependency",
         )
     )
+    await record_audit_event(
+        session,
+        action="task.dependency.remove",
+        entity_type="task",
+        entity_id=str(task_id),
+        organization_id=tenant.organization_id,
+        actor_user_id=tenant.user_id,
+        metadata={"dependency_id": str(dependency_id)},
+    )
     await session.commit()
 
 
@@ -1634,6 +1751,16 @@ async def create_label(
         color=payload.color.strip(),
     )
     session.add(label)
+    await session.flush()
+    await record_audit_event(
+        session,
+        action="task.label.create",
+        entity_type="task_label",
+        entity_id=str(label.id),
+        organization_id=tenant.organization_id,
+        actor_user_id=tenant.user_id,
+        metadata={"name": label.name},
+    )
     await session.commit()
     await session.refresh(label)
     return TaskLabelRead.model_validate(label, from_attributes=True)

@@ -275,6 +275,19 @@ async def delete_collection(
         raise AuthorizationError("You do not have access to this knowledge collection.")
 
     name = coll.name
+    if coll.required_permission and coll.required_permission != "ai.use":
+        child_sources = (
+            await session.execute(
+                select(AIKnowledgeSource).where(
+                    AIKnowledgeSource.organization_id == tenant.organization_id,
+                    AIKnowledgeSource.collection_id == coll.id,
+                )
+            )
+        ).scalars().all()
+        for src in child_sources:
+            if src.required_permission == "ai.use":
+                src.required_permission = coll.required_permission
+            src.collection_id = None
     await session.delete(coll)
     await record_audit_event(
         session,
@@ -298,6 +311,13 @@ async def _index_chunks_for_source(
     embedding_provider: EmbeddingProvider,
 ) -> None:
     """Idempotently replace chunks for `source` and generate embeddings when configured."""
+    if not isinstance(embedding_provider, UnconfiguredEmbeddingProvider):
+        await enforce_tenant_ai_quota(
+            session,
+            organization_id=tenant.organization_id,
+            actor_user_id=tenant.user_id,
+        )
+
     await session.execute(
         delete(AIKnowledgeChunk).where(
             AIKnowledgeChunk.organization_id == tenant.organization_id,
@@ -333,11 +353,6 @@ async def _index_chunks_for_source(
         )
         return
 
-    await enforce_tenant_ai_quota(
-        session,
-        organization_id=tenant.organization_id,
-        actor_user_id=tenant.user_id,
-    )
     started = time.perf_counter()
     vectors: list[list[float]] = []
     emb_tokens = 0
@@ -541,6 +556,7 @@ async def upload_and_ingest_document(
         organization_id=tenant.organization_id,
         actor_user_id=tenant.user_id,
         ip_address=ip_address,
+        outcome="failure" if source.status == "failed" else "success",
         metadata={
             "filename": source.filename,
             "status": source.status,
@@ -803,14 +819,16 @@ async def ingest_url_source(
         raise ValidationError("URL content exceeds 2 MB safety limit.")
 
     ctype = (resp.headers.get("content-type") or "").split(";")[0].strip().lower()
-    if ctype and ctype not in {
+    if not ctype or ctype not in {
         "text/plain",
         "text/markdown",
         "text/x-markdown",
         "text/html",
         "application/xhtml+xml",
     }:
-        raise ValidationError(f"Unsupported URL content-type '{ctype}' for safe text ingestion.")
+        raise ValidationError(
+            f"Unsupported URL content-type '{ctype or 'missing'}' for safe text ingestion."
+        )
 
     text = (
         extract_safe_text_from_html(raw_bytes)
@@ -971,9 +989,7 @@ async def sync_business_record_to_knowledge(
         snapshot = (
             f"# {title}\n"
             f"Status: {cust.status} | Orders: {len(cust.sales)} | "
-            f"Total Sales: {cust.total_sales_amount}\n"
-            f"Total Invoiced: {cust.total_invoiced or '0.00'} | "
-            f"Balance Due: {cust.outstanding_balance or '0.00'}\n\n"
+            f"Total Sales: {cust.total_sales_amount}\n\n"
             f"## Recent Sales\n"
             + "\n".join(
                 f"- {s.reference_number} on {s.sale_date}: "
@@ -991,6 +1007,8 @@ async def sync_business_record_to_knowledge(
             )
         )
     ).scalar_one_or_none()
+    if existing is not None:
+        _ensure_knowledge_source_access(existing, tenant)
     sha256 = hashlib.sha256(snapshot.encode("utf-8")).hexdigest()
 
     if existing is None:

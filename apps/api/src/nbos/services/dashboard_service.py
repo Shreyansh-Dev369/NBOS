@@ -65,7 +65,10 @@ def _safe_entity_href(
     """Resolve module code and safe clickable href only when caller can view that module."""
     mapping: dict[str, tuple[str, str, str]] = {
         "task": ("tasks", "tasks.read", f"/app/tasks/{entity_id}"),
+        "task_label": ("tasks", "tasks.read", "/app/tasks"),
+        "task_dependency": ("tasks", "tasks.read", f"/app/tasks/{entity_id}"),
         "project": ("projects", "projects.read", f"/app/projects/{entity_id}"),
+        "project_milestone": ("projects", "projects.read", f"/app/projects/{entity_id}"),
         "crm_lead": ("crm", "crm.read", f"/app/crm/leads/{entity_id}"),
         "lead": ("crm", "crm.read", f"/app/crm/leads/{entity_id}"),
         "crm_deal": ("crm", "crm.read", f"/app/crm/deals/{entity_id}"),
@@ -74,13 +77,20 @@ def _safe_entity_href(
         "crm_company": ("crm", "crm.read", f"/app/crm/companies/{entity_id}"),
         "finance_invoice": ("finance", "finance.read", f"/app/finance/invoices/{entity_id}"),
         "finance_transaction": ("finance", "finance.read", "/app/finance"),
+        "finance_category": ("finance", "finance.read", "/app/finance"),
         "erp_product": ("erp_core", "erp_core.read", f"/app/erp/products/{entity_id}"),
         "erp_customer": ("erp_core", "erp_core.read", f"/app/erp/customers/{entity_id}"),
         "erp_vendor": ("erp_core", "erp_core.read", "/app/erp"),
         "erp_sale": ("erp_core", "erp_core.read", f"/app/erp/sales/{entity_id}"),
         "erp_purchase": ("erp_core", "erp_core.read", "/app/erp"),
+        "erp_department": ("erp_core", "erp_core.read", "/app/erp"),
         "ai_knowledge_source": ("ai_assistant", "ai.use", f"/app/ai/knowledge/{entity_id}"),
+        "ai_knowledge_collection": ("ai_assistant", "ai.use", "/app/ai/knowledge"),
         "ai_action_proposal": ("ai_assistant", "ai.use", "/app/ai/actions"),
+        "ai_agent_run": ("ai_assistant", "ai.use", "/app/ai/agents"),
+        "ai_workflow": ("ai_assistant", "ai.workflows.read", "/app/ai/workflows"),
+        "mcp_server": ("platform", "integrations.read", "/app/integrations"),
+        "mcp_tool": ("platform", "integrations.read", "/app/integrations"),
     }
     entry = mapping.get(entity_type)
     if entry is None:
@@ -90,9 +100,13 @@ def _safe_entity_href(
             return "platform", "/app/team"
         if entity_type == "role" and "roles.read" in tenant.permissions:
             return "platform", "/app/roles"
-        return "platform", None
+        if entity_type in {"user", "session"}:
+            return "platform", "/app/audit"
+        return "", None
 
     mod_code, req_perm, href = entry
+    if mod_code == "platform":
+        return ("platform", href) if req_perm in tenant.permissions else ("", None)
     if mod_code in tenant.enabled_modules and req_perm in tenant.permissions:
         return mod_code, href if entity_id else None
     return mod_code, None
@@ -351,15 +365,18 @@ async def get_dashboard_summary(
                 )
 
         if "tasks" in tenant.enabled_modules and "tasks.read" in tenant.permissions:
+            crm_task_stmt = select(Task).where(
+                Task.organization_id == tenant.organization_id,
+                Task.source_module == "crm",
+                Task.status.notin_(("completed", "cancelled")),
+                Task.due_at.is_not(None),
+            )
+            task_clause = accessible_task_clause(tenant)
+            if task_clause is not None:
+                crm_task_stmt = crm_task_stmt.where(task_clause)
             crm_open_tasks = (
                 await session.execute(
-                    select(Task)
-                    .where(
-                        Task.organization_id == tenant.organization_id,
-                        Task.source_module == "crm",
-                        Task.status.notin_(("completed", "cancelled")),
-                        Task.due_at.is_not(None),
-                    )
+                    crm_task_stmt
                     .options(selectinload(Task.assignee))
                     .order_by(Task.due_at.asc())
                     .limit(10)
@@ -419,7 +436,7 @@ async def get_dashboard_summary(
             limit=5,
             offset=0,
         )
-        all_invs, _ = await list_invoices(session, tenant=tenant, limit=100, offset=0)
+        all_invs, _ = await list_invoices(session, tenant=tenant, limit=500, offset=0)
         outstanding_invs = sorted(
             [
                 inv
@@ -454,7 +471,7 @@ async def get_dashboard_summary(
     accessible_project_ids: list[uuid.UUID] = []
     if "projects" in tenant.enabled_modules and "projects.read" in tenant.permissions:
         projects_list, total_projects = await list_projects(
-            session, tenant=tenant, limit=200, offset=0
+            session, tenant=tenant, limit=500, offset=0
         )
         accessible_project_ids = [p.id for p in projects_list]
         planned_projects = sum(1 for p in projects_list if p.status == "planned")
@@ -574,15 +591,44 @@ async def get_dashboard_summary(
             ).all()
             actor_names = {uid: fname for uid, fname in user_rows}
 
+        accessible_project_set = {str(pid) for pid in accessible_project_ids}
+        accessible_task_ids_set: set[str] = set()
+        if "tasks" in tenant.enabled_modules and "tasks.read" in tenant.permissions:
+            vis_task_stmt = select(Task.id).where(
+                Task.organization_id == tenant.organization_id
+            )
+            vis_clause = accessible_task_clause(tenant)
+            if vis_clause is not None:
+                vis_task_stmt = vis_task_stmt.where(vis_clause)
+            vis_tids = (await session.execute(vis_task_stmt)).scalars().all()
+            accessible_task_ids_set = {str(tid) for tid in vis_tids}
+
         for ev in audit_rows:
             mod_code, href = _safe_entity_href(
                 entity_type=ev.entity_type,
                 entity_id=ev.entity_id,
                 tenant=tenant,
             )
+            if mod_code == "":
+                continue
             # Do not expose module records if caller lacks that module's read permission
             req_read_perm = "ai.use" if mod_code == "ai_assistant" else f"{mod_code}.read"
-            if mod_code not in {"platform", ""} and req_read_perm not in tenant.permissions:
+            if mod_code != "platform" and (
+                mod_code not in tenant.enabled_modules or req_read_perm not in tenant.permissions
+            ):
+                continue
+            if (
+                ev.entity_type in {"project", "project_milestone"}
+                and ev.entity_id
+                and ev.entity_id not in accessible_project_set
+                and "projects.manage" not in tenant.permissions
+            ):
+                continue
+            if (
+                ev.entity_type in {"task", "task_dependency"}
+                and ev.entity_id
+                and ev.entity_id not in accessible_task_ids_set
+            ):
                 continue
             label_meta = (
                 ev.metadata_json.get("title")

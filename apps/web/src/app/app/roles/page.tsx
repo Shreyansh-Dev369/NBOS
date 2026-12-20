@@ -1,6 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
+import { ModuleAccessGuard } from "@/components/modules/module-shared";
 import { AppShell } from "@/components/shell/app-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -18,6 +19,18 @@ interface RolesBundle {
 }
 
 export default function RolesPage() {
+  return (
+    <ModuleAccessGuard
+      moduleName="Roles & Permissions"
+      permission="roles.read"
+      loadingLabel="Loading roles and permissions..."
+    >
+      <RolesPageInner />
+    </ModuleAccessGuard>
+  );
+}
+
+function RolesPageInner() {
   const { activeMembership, hasPermission } = useAuth();
   const orgId = activeMembership?.organization_id;
 

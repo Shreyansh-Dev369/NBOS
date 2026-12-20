@@ -216,6 +216,11 @@ async def create_action_proposal(
         action_type=payload.action_type,
         raw_arguments=payload.arguments,
     )
+    digest = _compute_payload_sha256(
+        organization_id=tenant.organization_id,
+        action_type=payload.action_type,
+        arguments=normalized_args,
+    )
     idem_key = (payload.idempotency_key or secrets.token_hex(16)).strip()
     existing = (
         await session.execute(
@@ -226,13 +231,11 @@ async def create_action_proposal(
         )
     ).scalar_one_or_none()
     if existing is not None:
+        if existing.payload_sha256 != digest:
+            raise ConflictError(
+                "Idempotency key was already used for different action arguments."
+            )
         return _to_proposal_read(existing)
-
-    digest = _compute_payload_sha256(
-        organization_id=tenant.organization_id,
-        action_type=payload.action_type,
-        arguments=normalized_args,
-    )
     summary = (payload.preview_summary or default_summary).strip()[:295]
     tool_meta = TOOLS_BY_ID.get(payload.action_type)
     risk_level = tool_meta.risk_level if tool_meta else "sensitive_write"
@@ -315,6 +318,12 @@ async def list_action_proposals(
     now = datetime.now(UTC)
     result: list[AIActionProposalRead] = []
     for r in rows:
+        if (
+            r.required_permission
+            and r.required_permission not in tenant.permissions
+            and r.proposed_by_user_id != tenant.user_id
+        ):
+            continue
         item = _to_proposal_read(r)
         if item.status == "pending" and _as_utc(item.expires_at) <= now:
             item = item.model_copy(update={"status": "expired"})
@@ -413,6 +422,7 @@ async def approve_and_execute_action(
                     source_entity_id=proposal.id,
                 ),
                 ip_address=ip_address,
+                commit=False,
             )
             exec_result = {"task_id": str(task.id), "title": task.title}
         elif isinstance(parsed_args, AIUpdateTaskArgs):
@@ -427,6 +437,7 @@ async def approve_and_execute_action(
                     due_at=parsed_args.due_at,
                 ),
                 ip_address=ip_address,
+                commit=False,
             )
             exec_result = {
                 "task_id": str(updated.id),
@@ -446,6 +457,7 @@ async def approve_and_execute_action(
                     target_end_date=parsed_args.target_end_date,
                 ),
                 ip_address=ip_address,
+                commit=False,
             )
             exec_result = {
                 "project_id": str(proj.id),
@@ -466,6 +478,7 @@ async def approve_and_execute_action(
                     assignee_user_id=parsed_args.assignee_user_id,
                 ),
                 ip_address=ip_address,
+                commit=False,
             )
             exec_result = {"task_id": str(task.id), "entity_id": str(parsed_args.entity_id)}
         elif isinstance(parsed_args, AICrmInteractionArgs):
@@ -480,6 +493,7 @@ async def approve_and_execute_action(
                     body=parsed_args.body,
                 ),
                 ip_address=ip_address,
+                commit=False,
             )
             exec_result = {"interaction_id": str(inter.id)}
         elif isinstance(parsed_args, AIProjectTaskArgs):
@@ -496,6 +510,7 @@ async def approve_and_execute_action(
                     due_at=parsed_args.due_at,
                 ),
                 ip_address=ip_address,
+                commit=False,
             )
             exec_result = {"task_id": str(task.id), "project_id": str(parsed_args.project_id)}
         elif isinstance(parsed_args, AIDraftInvoiceArgs):
@@ -511,6 +526,7 @@ async def approve_and_execute_action(
                     items=parsed_args.items,
                 ),
                 ip_address=ip_address,
+                commit=False,
             )
             exec_result = {
                 "invoice_id": str(inv.id),
@@ -531,6 +547,7 @@ async def approve_and_execute_action(
                         body=parsed_args.body,
                     ),
                     ip_address=ip_address,
+                    commit=False,
                 )
                 inter_id = str(inter.id)
             await create_notification(
@@ -583,6 +600,9 @@ async def approve_and_execute_action(
             status="success",
             metadata={"proposal_id": str(proposal_id_val), "required_permission": req_perm},
         )
+        safe_audit_result = {
+            k: v for k, v in exec_result.items() if k != "body"
+        }
         await record_audit_event(
             session,
             action="ai.action.approve_execute",
@@ -591,7 +611,7 @@ async def approve_and_execute_action(
             organization_id=tenant.organization_id,
             actor_user_id=tenant.user_id,
             ip_address=ip_address,
-            metadata={"action_type": proposal_action_type, "result": exec_result},
+            metadata={"action_type": proposal_action_type, "result": safe_audit_result},
         )
         await session.commit()
         proposal = locked_proposal

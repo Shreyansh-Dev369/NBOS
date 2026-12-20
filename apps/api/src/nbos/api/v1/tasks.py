@@ -71,7 +71,7 @@ async def create_label_endpoint(
     response_model=TaskNotificationSyncResponse,
 )
 async def sync_task_deadlines_endpoint(
-    tenant: TenantContext = Depends(require_permission("tasks.read")),
+    tenant: TenantContext = Depends(require_permission("tasks.write")),
     session: AsyncSession = Depends(get_db_session),
 ) -> TaskNotificationSyncResponse:
     count = await sync_task_deadline_notifications(session, tenant=tenant)

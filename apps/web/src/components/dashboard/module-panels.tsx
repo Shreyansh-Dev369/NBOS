@@ -210,7 +210,10 @@ export function TasksOverviewPanel({
                 >
                   {t.is_overdue ? "overdue" : t.status.replace(/_/g, " ")}
                 </Badge>
-                {canWrite && t.status !== "completed" && (
+                {canWrite &&
+                  t.status !== "completed" &&
+                  t.status !== "cancelled" &&
+                  t.status !== "blocked" && (
                   <Button
                     size="sm"
                     variant="ghost"
@@ -512,7 +515,7 @@ export function FinanceOverviewPanel({
       }
     >
       <div className="grid gap-5 md:grid-cols-2">
-        <div>
+        <div className="min-w-0">
           <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.06em] text-[var(--nbos-ink-muted)]">
             Outstanding Invoices ({summary.overdue_invoices_count} overdue)
           </p>
@@ -524,14 +527,14 @@ export function FinanceOverviewPanel({
             <ul className="divide-y divide-[var(--nbos-border-subtle)] text-xs">
               {outstanding.slice(0, 4).map((inv) => (
                 <li key={inv.id} className="flex items-center justify-between gap-2 py-2">
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <Link
                       href={`/app/finance/invoices/${inv.id}`}
                       className="nbos-mono block truncate font-semibold text-[var(--nbos-ink-primary)] hover:text-[var(--nbos-accent)] hover:underline"
                     >
                       {inv.invoice_number} · {inv.customer_name}
                     </Link>
-                    <p className="text-[11px] text-[var(--nbos-ink-muted)]">
+                    <p className="truncate text-[11px] text-[var(--nbos-ink-muted)]">
                       Due {formatWorkspaceDate(inv.due_date, prefs.dateFormat)}
                     </p>
                   </div>
@@ -547,7 +550,7 @@ export function FinanceOverviewPanel({
           )}
         </div>
 
-        <div>
+        <div className="min-w-0">
           <p className="mb-2 text-[10px] font-bold uppercase tracking-[0.06em] text-[var(--nbos-ink-muted)]">
             Recent Transactions
           </p>
@@ -559,11 +562,11 @@ export function FinanceOverviewPanel({
             <ul className="divide-y divide-[var(--nbos-border-subtle)] text-xs">
               {transactions.slice(0, 4).map((tx) => (
                 <li key={tx.id} className="flex items-center justify-between gap-2 py-2">
-                  <div className="min-w-0">
+                  <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold text-[var(--nbos-ink-primary)]">
                       {tx.description}
                     </p>
-                    <p className="nbos-mono text-[11px] text-[var(--nbos-ink-muted)]">
+                    <p className="nbos-mono truncate text-[11px] text-[var(--nbos-ink-muted)]">
                       {formatWorkspaceDate(tx.transaction_date, prefs.dateFormat)}
                       {tx.category_name ? ` · ${tx.category_name}` : ""}
                     </p>

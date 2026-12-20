@@ -408,8 +408,16 @@ async def adjust_product_stock(
     payload: ERPStockAdjustmentCreate,
     ip_address: str,
 ) -> ERPProduct:
-    repo = TenantScopedRepository(session, ERPProduct)
-    product = await repo.get_by_id(tenant, product_id)
+    product = (
+        await session.execute(
+            select(ERPProduct)
+            .where(
+                ERPProduct.id == product_id,
+                ERPProduct.organization_id == tenant.organization_id,
+            )
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
     if product is None:
         raise NotFoundError("Product was not found.")
     if not product.track_inventory:
@@ -1189,9 +1197,16 @@ async def create_sale(
 
     product: ERPProduct | None = None
     if payload.product_id is not None:
-        product = await TenantScopedRepository(session, ERPProduct).get_by_id(
-            tenant, payload.product_id
-        )
+        product = (
+            await session.execute(
+                select(ERPProduct)
+                .where(
+                    ERPProduct.id == payload.product_id,
+                    ERPProduct.organization_id == tenant.organization_id,
+                )
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
         if product is None:
             raise ValidationError("Product does not belong to this organization.")
 
@@ -1319,46 +1334,66 @@ async def update_sale(
         if (
             sale.status == "draft"
             and payload.status == "confirmed"
-            and sale.product is not None
-            and sale.product.track_inventory
+            and sale.product_id is not None
         ):
-            if sale.product.stock_quantity < sale.quantity:
-                raise ConflictError(
-                    f"Insufficient stock for SKU '{sale.product.sku}' "
-                    f"(available: {sale.product.stock_quantity}, requested: {sale.quantity})."
+            locked_prod = (
+                await session.execute(
+                    select(ERPProduct)
+                    .where(
+                        ERPProduct.id == sale.product_id,
+                        ERPProduct.organization_id == tenant.organization_id,
+                    )
+                    .with_for_update()
                 )
-            sale.product.stock_quantity = qty(sale.product.stock_quantity - sale.quantity)
-            session.add(
-                ERPInventoryMovement(
-                    organization_id=tenant.organization_id,
-                    product_id=sale.product.id,
-                    movement_type="out",
-                    quantity_delta=-sale.quantity,
-                    reference_type="erp_sale",
-                    reference_id=str(sale.id),
-                    notes=f"Confirmed sale {sale.reference_number}",
-                    actor_user_id=tenant.user_id,
+            ).scalar_one_or_none()
+            if locked_prod is not None and locked_prod.track_inventory:
+                if locked_prod.stock_quantity < sale.quantity:
+                    raise ConflictError(
+                        f"Insufficient stock for SKU '{locked_prod.sku}' "
+                        f"(available: {locked_prod.stock_quantity}, requested: {sale.quantity})."
+                    )
+                locked_prod.stock_quantity = qty(locked_prod.stock_quantity - sale.quantity)
+                session.add(
+                    ERPInventoryMovement(
+                        organization_id=tenant.organization_id,
+                        product_id=locked_prod.id,
+                        movement_type="out",
+                        quantity_delta=-sale.quantity,
+                        reference_type="erp_sale",
+                        reference_id=str(sale.id),
+                        notes=f"Confirmed sale {sale.reference_number}",
+                        actor_user_id=tenant.user_id,
+                    )
                 )
-            )
         elif (
             sale.status == "confirmed"
             and payload.status == "cancelled"
-            and sale.product is not None
-            and sale.product.track_inventory
+            and sale.product_id is not None
         ):
-            sale.product.stock_quantity = qty(sale.product.stock_quantity + sale.quantity)
-            session.add(
-                ERPInventoryMovement(
-                    organization_id=tenant.organization_id,
-                    product_id=sale.product.id,
-                    movement_type="in",
-                    quantity_delta=sale.quantity,
-                    reference_type="erp_sale_cancel",
-                    reference_id=str(sale.id),
-                    notes=f"Restocked cancelled sale {sale.reference_number}",
-                    actor_user_id=tenant.user_id,
+            locked_prod = (
+                await session.execute(
+                    select(ERPProduct)
+                    .where(
+                        ERPProduct.id == sale.product_id,
+                        ERPProduct.organization_id == tenant.organization_id,
+                    )
+                    .with_for_update()
                 )
-            )
+            ).scalar_one_or_none()
+            if locked_prod is not None and locked_prod.track_inventory:
+                locked_prod.stock_quantity = qty(locked_prod.stock_quantity + sale.quantity)
+                session.add(
+                    ERPInventoryMovement(
+                        organization_id=tenant.organization_id,
+                        product_id=locked_prod.id,
+                        movement_type="in",
+                        quantity_delta=sale.quantity,
+                        reference_type="erp_sale_cancel",
+                        reference_id=str(sale.id),
+                        notes=f"Restocked cancelled sale {sale.reference_number}",
+                        actor_user_id=tenant.user_id,
+                    )
+                )
         sale.status = payload.status
 
     await record_audit_event(
@@ -1432,9 +1467,16 @@ async def create_purchase(
 
     product: ERPProduct | None = None
     if payload.product_id is not None:
-        product = await TenantScopedRepository(session, ERPProduct).get_by_id(
-            tenant, payload.product_id
-        )
+        product = (
+            await session.execute(
+                select(ERPProduct)
+                .where(
+                    ERPProduct.id == payload.product_id,
+                    ERPProduct.organization_id == tenant.organization_id,
+                )
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
         if product is None:
             raise ValidationError("Product does not belong to this organization.")
 
@@ -1561,52 +1603,76 @@ async def update_purchase(
             raise ConflictError(
                 f"Invalid purchase transition '{purchase.status}' -> '{payload.status}'."
             )
+        if payload.status == "cancelled" and purchase.financial_status == "recorded":
+            raise ConflictError(
+                "Purchases recorded in finance cannot be cancelled."
+            )
         if (
             purchase.status == "draft"
             and payload.status == "received"
-            and purchase.product is not None
-            and purchase.product.track_inventory
+            and purchase.product_id is not None
         ):
-            purchase.product.stock_quantity = qty(
-                purchase.product.stock_quantity + purchase.quantity
-            )
-            session.add(
-                ERPInventoryMovement(
-                    organization_id=tenant.organization_id,
-                    product_id=purchase.product.id,
-                    movement_type="in",
-                    quantity_delta=purchase.quantity,
-                    reference_type="erp_purchase",
-                    reference_id=str(purchase.id),
-                    notes=f"Received purchase {purchase.reference_number}",
-                    actor_user_id=tenant.user_id,
+            locked_prod = (
+                await session.execute(
+                    select(ERPProduct)
+                    .where(
+                        ERPProduct.id == purchase.product_id,
+                        ERPProduct.organization_id == tenant.organization_id,
+                    )
+                    .with_for_update()
                 )
-            )
+            ).scalar_one_or_none()
+            if locked_prod is not None and locked_prod.track_inventory:
+                locked_prod.stock_quantity = qty(
+                    locked_prod.stock_quantity + purchase.quantity
+                )
+                session.add(
+                    ERPInventoryMovement(
+                        organization_id=tenant.organization_id,
+                        product_id=locked_prod.id,
+                        movement_type="in",
+                        quantity_delta=purchase.quantity,
+                        reference_type="erp_purchase",
+                        reference_id=str(purchase.id),
+                        notes=f"Received purchase {purchase.reference_number}",
+                        actor_user_id=tenant.user_id,
+                    )
+                )
         elif (
             purchase.status == "received"
             and payload.status == "cancelled"
-            and purchase.product is not None
-            and purchase.product.track_inventory
+            and purchase.product_id is not None
         ):
-            if purchase.product.stock_quantity < purchase.quantity:
-                raise ConflictError(
-                    "Cannot cancel purchase after received stock has already been consumed."
+            locked_prod = (
+                await session.execute(
+                    select(ERPProduct)
+                    .where(
+                        ERPProduct.id == purchase.product_id,
+                        ERPProduct.organization_id == tenant.organization_id,
+                    )
+                    .with_for_update()
                 )
-            purchase.product.stock_quantity = qty(
-                purchase.product.stock_quantity - purchase.quantity
-            )
-            session.add(
-                ERPInventoryMovement(
-                    organization_id=tenant.organization_id,
-                    product_id=purchase.product.id,
-                    movement_type="out",
-                    quantity_delta=-purchase.quantity,
-                    reference_type="erp_purchase_cancel",
-                    reference_id=str(purchase.id),
-                    notes=f"Reversed cancelled purchase {purchase.reference_number}",
-                    actor_user_id=tenant.user_id,
+            ).scalar_one_or_none()
+            if locked_prod is not None and locked_prod.track_inventory:
+                if locked_prod.stock_quantity < purchase.quantity:
+                    raise ConflictError(
+                        "Cannot cancel purchase after received stock has already been consumed."
+                    )
+                locked_prod.stock_quantity = qty(
+                    locked_prod.stock_quantity - purchase.quantity
                 )
-            )
+                session.add(
+                    ERPInventoryMovement(
+                        organization_id=tenant.organization_id,
+                        product_id=locked_prod.id,
+                        movement_type="out",
+                        quantity_delta=-purchase.quantity,
+                        reference_type="erp_purchase_cancel",
+                        reference_id=str(purchase.id),
+                        notes=f"Reversed cancelled purchase {purchase.reference_number}",
+                        actor_user_id=tenant.user_id,
+                    )
+                )
         purchase.status = payload.status
 
     await record_audit_event(

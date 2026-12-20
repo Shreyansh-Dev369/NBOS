@@ -120,7 +120,8 @@ function KnowledgeDocumentDetailInner() {
                 disabled={busy}
                 onClick={() => {
                   setEditTitle(doc.title);
-                  setEditContent("");
+                  setEditContent(doc.extracted_text_preview ?? "");
+                  setMutationError(null);
                   setEditOpen(true);
                 }}
               >
@@ -308,6 +309,9 @@ function KnowledgeDocumentDetailInner() {
               onChange={(e) => setEditTitle(e.target.value)}
             />
           </FormField>
+          {mutationError && (
+            <ErrorState title="Update failed" message={mutationError} />
+          )}
           <FormField
             label="Replace Text Content (optional)"
             htmlFor="kb-edit-content"

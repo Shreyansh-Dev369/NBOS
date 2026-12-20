@@ -249,7 +249,11 @@ async def update_me(
     return user_to_schema(updated)
 
 
-@router.post("/change-password", status_code=status.HTTP_204_NO_CONTENT)
+@router.post(
+    "/change-password",
+    status_code=status.HTTP_204_NO_CONTENT,
+    dependencies=[Depends(enforce_login_rate_limit)],
+)
 async def change_password_endpoint(
     payload: PasswordChangeRequest,
     request: Request,

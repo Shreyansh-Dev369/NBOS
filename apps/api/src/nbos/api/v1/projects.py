@@ -85,7 +85,7 @@ async def project_overview_endpoint(
     response_model=TaskNotificationSyncResponse,
 )
 async def sync_project_deadlines_endpoint(
-    tenant: TenantContext = Depends(require_permission("projects.read")),
+    tenant: TenantContext = Depends(require_permission("projects.write")),
     session: AsyncSession = Depends(get_db_session),
 ) -> TaskNotificationSyncResponse:
     return await sync_project_deadline_notifications(session, tenant=tenant)

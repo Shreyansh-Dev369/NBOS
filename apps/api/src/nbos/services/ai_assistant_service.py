@@ -176,7 +176,17 @@ async def delete_conversation(
     ).scalar_one_or_none()
     if conv is None:
         raise NotFoundError("Conversation was not found.")
+    title = conv.title
     await session.delete(conv)
+    await record_audit_event(
+        session,
+        action="ai.conversation.delete",
+        entity_type="ai_conversation",
+        entity_id=str(conversation_id),
+        organization_id=tenant.organization_id,
+        actor_user_id=tenant.user_id,
+        metadata={"title": title[:120]},
+    )
     await session.commit()
 
 

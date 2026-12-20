@@ -86,6 +86,23 @@ def _validate_ip_address(
     *,
     allow_private_loopback: bool,
 ) -> None:
+    if isinstance(ip_obj, ipaddress.IPv6Address):
+        if ip_obj.ipv4_mapped is not None:
+            _validate_ip_address(
+                ip_obj.ipv4_mapped, allow_private_loopback=allow_private_loopback
+            )
+            return
+        if ip_obj == ipaddress.IPv6Address("fd00:ec2::254"):
+            raise ValidationError(
+                "Outbound requests to cloud instance metadata IPs are blocked."
+            )
+        if ip_obj in ipaddress.IPv6Network("64:ff9b::/96"):
+            embedded_v4 = ipaddress.IPv4Address(int(ip_obj) & 0xFFFFFFFF)
+            _validate_ip_address(
+                embedded_v4, allow_private_loopback=allow_private_loopback
+            )
+            return
+
     if ip_obj.version == 4 and ip_obj in _BLOCKED_METADATA_CIDR:
         raise ValidationError("Outbound requests to link-local / cloud metadata IPs are blocked.")
     if ip_obj.is_link_local or ip_obj.is_multicast or ip_obj.is_unspecified:

@@ -207,6 +207,12 @@ async def update_mcp_server(
         server.endpoint_url = validate_outbound_url(
             payload.endpoint_url, allow_private_loopback=server.allow_private_network
         )
+    elif (
+        payload.allow_private_network is False
+        and server.transport in {"streamable_http", "sse"}
+        and server.endpoint_url
+    ):
+        validate_outbound_url(server.endpoint_url, allow_private_loopback=False)
     if payload.stdio_command is not None:
         raw_args = (
             payload.stdio_args
@@ -310,6 +316,8 @@ async def discover_server_tools(
     ).scalar_one_or_none()
     if server is None:
         raise NotFoundError("MCP server was not found.")
+    if not server.is_enabled:
+        raise AuthorizationError("MCP server is disabled and cannot be discovered.")
 
     secret = decrypt_secret(server.encrypted_auth_secret, settings.jwt_secret_key)
     server.status = "connecting"
@@ -330,11 +338,33 @@ async def discover_server_tools(
     except MCPAuthRequiredError as exc:
         server.status = "auth_required"
         server.last_error = exc.message
+        await record_audit_event(
+            session,
+            action="mcp.server.discover",
+            entity_type="mcp_server",
+            entity_id=str(server.id),
+            organization_id=tenant.organization_id,
+            actor_user_id=tenant.user_id,
+            outcome="failure",
+            ip_address=ip_address,
+            metadata={"slug": server.slug, "status": "auth_required"},
+        )
         await session.commit()
         raise
     except AppError as exc:
         server.status = "connection_failed"
         server.last_error = exc.message
+        await record_audit_event(
+            session,
+            action="mcp.server.discover",
+            entity_type="mcp_server",
+            entity_id=str(server.id),
+            organization_id=tenant.organization_id,
+            actor_user_id=tenant.user_id,
+            outcome="failure",
+            ip_address=ip_address,
+            metadata={"slug": server.slug, "status": "connection_failed", "code": exc.code},
+        )
         await session.commit()
         raise
 
@@ -476,10 +506,42 @@ async def run_mcp_tool(
     if tool is None:
         raise NotFoundError("MCP tool was not found.")
     if not tool.is_enabled:
+        await record_audit_event(
+            session,
+            action="mcp.tool.execute",
+            entity_type="mcp_tool",
+            entity_id=str(tool.id),
+            organization_id=tenant.organization_id,
+            actor_user_id=tenant.user_id,
+            ip_address=ip_address,
+            outcome="denied",
+            metadata={
+                "server_slug": server.slug,
+                "tool_name": tool.tool_name,
+                "reason": "disabled",
+            },
+        )
+        await session.commit()
         raise AuthorizationError(
             f"MCP tool '{tool.tool_name}' is not allowlisted/enabled by administrator."
         )
     if tool.required_permission not in tenant.permissions:
+        await record_audit_event(
+            session,
+            action="mcp.tool.execute",
+            entity_type="mcp_tool",
+            entity_id=str(tool.id),
+            organization_id=tenant.organization_id,
+            actor_user_id=tenant.user_id,
+            ip_address=ip_address,
+            outcome="denied",
+            metadata={
+                "server_slug": server.slug,
+                "tool_name": tool.tool_name,
+                "required_permission": tool.required_permission,
+            },
+        )
+        await session.commit()
         raise AuthorizationError(
             f"Permission '{tool.required_permission}' required for MCP tool '{tool.tool_name}'."
         )
@@ -512,6 +574,21 @@ async def run_mcp_tool(
             prompt_summary=f"MCP call {server.slug}/{tool.tool_name}",
             status="failed",
             error_code=exc.code,
+        )
+        await record_audit_event(
+            session,
+            action="mcp.tool.execute",
+            entity_type="mcp_tool",
+            entity_id=str(tool.id),
+            organization_id=tenant.organization_id,
+            actor_user_id=tenant.user_id,
+            ip_address=ip_address,
+            outcome="failure",
+            metadata={
+                "server_slug": server.slug,
+                "tool_name": tool.tool_name,
+                "error_code": exc.code,
+            },
         )
         await session.commit()
         raise

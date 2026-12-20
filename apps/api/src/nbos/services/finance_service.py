@@ -109,8 +109,22 @@ async def list_categories(
     return cats
 
 
+_CSV_FORMULA_PREFIXES: tuple[str, ...] = ("=", "+", "-", "@", "\t", "\r")
+
+
+def _sanitize_csv_cell(value: str | None) -> str:
+    text = value or ""
+    if text and text.lstrip().startswith(_CSV_FORMULA_PREFIXES):
+        return "'" + text
+    return text
+
+
 async def create_category(
-    session: AsyncSession, *, tenant: TenantContext, payload: FinanceCategoryCreate
+    session: AsyncSession,
+    *,
+    tenant: TenantContext,
+    payload: FinanceCategoryCreate,
+    ip_address: str = "",
 ) -> FinanceCategory:
     name = payload.name.strip()
     existing = (
@@ -131,6 +145,17 @@ async def create_category(
         is_system=False,
     )
     session.add(cat)
+    await session.flush()
+    await record_audit_event(
+        session,
+        action="finance.category.create",
+        entity_type="finance_category",
+        entity_id=str(cat.id),
+        organization_id=tenant.organization_id,
+        actor_user_id=tenant.user_id,
+        ip_address=ip_address,
+        metadata={"name": cat.name, "kind": cat.kind},
+    )
     await session.commit()
     await session.refresh(cat)
     return cat
@@ -253,6 +278,13 @@ async def create_transaction(
         if purchase is None:
             raise ValidationError("Purchase record does not belong to this organization.")
         purchase.financial_status = "recorded"
+
+    if payload.erp_sale_id is not None:
+        sale = await TenantScopedRepository(session, ERPSaleRecord).get_by_id(
+            tenant, payload.erp_sale_id
+        )
+        if sale is None:
+            raise ValidationError("Sales record does not belong to this organization.")
 
     tx = FinanceTransaction(
         organization_id=tenant.organization_id,
@@ -378,12 +410,12 @@ async def export_transactions_csv(
         writer.writerow(
             [
                 r.transaction_date.isoformat(),
-                r.kind,
-                r.category_name or "",
-                r.description,
-                r.customer_name or "",
-                r.vendor_name or "",
-                r.currency,
+                _sanitize_csv_cell(r.kind),
+                _sanitize_csv_cell(r.category_name),
+                _sanitize_csv_cell(r.description),
+                _sanitize_csv_cell(r.customer_name),
+                _sanitize_csv_cell(r.vendor_name),
+                _sanitize_csv_cell(r.currency),
                 str(r.amount),
             ]
         )
@@ -564,6 +596,7 @@ async def create_invoice(
     tenant: TenantContext,
     payload: FinanceInvoiceCreate,
     ip_address: str,
+    commit: bool = True,
 ) -> FinanceInvoiceDetailRead:
     if payload.due_date < payload.issue_date:
         raise ValidationError("Invoice due date cannot precede issue date.")
@@ -575,11 +608,24 @@ async def create_invoice(
         raise ValidationError("Customer does not belong to this organization.")
 
     if payload.erp_sale_id is not None:
-        sale = await TenantScopedRepository(session, ERPSaleRecord).get_by_id(
-            tenant, payload.erp_sale_id
-        )
+        sale = (
+            await session.execute(
+                select(ERPSaleRecord)
+                .where(
+                    ERPSaleRecord.id == payload.erp_sale_id,
+                    ERPSaleRecord.organization_id == tenant.organization_id,
+                )
+                .with_for_update()
+            )
+        ).scalar_one_or_none()
         if sale is None:
             raise ValidationError("Referenced ERP sale does not belong to this organization.")
+        if sale.customer_id != payload.customer_id:
+            raise ValidationError("Referenced ERP sale belongs to a different customer.")
+        if sale.status == "cancelled":
+            raise ConflictError("Cancelled sales cannot be invoiced.")
+        if sale.financial_status in {"invoiced", "paid"}:
+            raise ConflictError("This ERP sale has already been invoiced.")
         sale.financial_status = "invoiced"
 
     subtotal, discount, total_tax, total_amount, computed_items = await _compute_invoice_lines(
@@ -686,7 +732,10 @@ async def create_invoice(
         },
         tenant=tenant,
     )
-    await session.commit()
+    if commit:
+        await session.commit()
+    else:
+        await session.flush()
     return await get_invoice_detail(session, tenant=tenant, invoice_id=invoice.id)
 
 
@@ -915,13 +964,22 @@ async def void_invoice(
     ip_address: str,
     reason: str = "",
 ) -> FinanceInvoiceDetailRead:
-    inv = await TenantScopedRepository(session, FinanceInvoice).get_by_id(
-        tenant, invoice_id
-    )
+    inv = (
+        await session.execute(
+            select(FinanceInvoice)
+            .where(
+                FinanceInvoice.id == invoice_id,
+                FinanceInvoice.organization_id == tenant.organization_id,
+            )
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
     if inv is None:
         raise NotFoundError("Invoice was not found.")
     if inv.status == "void":
         raise ConflictError("Invoice is already void.")
+    if inv.status == "draft":
+        raise ConflictError("Draft invoices should be deleted rather than voided.")
     if inv.amount_paid > Decimal("0.00"):
         raise ConflictError("Cannot void an invoice that already has recorded payments.")
     inv.status = "void"

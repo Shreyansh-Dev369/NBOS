@@ -438,7 +438,10 @@ async def update_sale_endpoint(
     "/sales/{sale_id}/create-invoice",
     response_model=FinanceInvoiceDetailRead,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require_module("finance"))],
+    dependencies=[
+        Depends(require_module("finance")),
+        Depends(require_permission("erp_core.read")),
+    ],
 )
 async def create_invoice_from_sale_endpoint(
     sale_id: uuid.UUID,

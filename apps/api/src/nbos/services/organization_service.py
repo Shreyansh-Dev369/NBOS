@@ -229,6 +229,7 @@ async def switch_active_organization(
     user_id: uuid.UUID,
     session_id: uuid.UUID,
     organization_id: uuid.UUID,
+    ip_address: str = "",
 ) -> None:
     membership = (
         await session.execute(
@@ -252,6 +253,16 @@ async def switch_active_organization(
     ).scalar_one_or_none()
     if user_session is not None:
         user_session.active_organization_id = organization_id
+        await record_audit_event(
+            session,
+            action="organization.switch",
+            entity_type="organization",
+            entity_id=str(organization_id),
+            organization_id=organization_id,
+            actor_user_id=user_id,
+            ip_address=ip_address,
+            metadata={"session_id": str(session_id)},
+        )
         await session.commit()
 
 

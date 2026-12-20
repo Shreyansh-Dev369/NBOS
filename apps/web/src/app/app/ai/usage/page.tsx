@@ -50,8 +50,8 @@ function AIUsageInner() {
   const canManageModels = hasPermission("ai.manage");
 
   const [days, setDays] = useState(30);
-  const [dailyLimit, setDailyLimit] = useState("");
-  const [monthlyLimit, setMonthlyLimit] = useState("");
+  const [dailyDraft, setDailyDraft] = useState<string | null>(null);
+  const [monthlyDraft, setMonthlyDraft] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [mutationError, setMutationError] = useState<string | null>(null);
 
@@ -79,6 +79,20 @@ function AIUsageInner() {
     [orgId, days]
   );
 
+  const currentPolicy = data.summary?.policy;
+  const dailyLimit =
+    dailyDraft ??
+    (currentPolicy?.daily_request_limit !== null &&
+    currentPolicy?.daily_request_limit !== undefined
+      ? String(currentPolicy.daily_request_limit)
+      : "");
+  const monthlyLimit =
+    monthlyDraft ??
+    (currentPolicy?.monthly_token_limit !== null &&
+    currentPolicy?.monthly_token_limit !== undefined
+      ? String(currentPolicy.monthly_token_limit)
+      : "");
+
   const savePolicy = async (e: FormEvent) => {
     e.preventDefault();
     if (!orgId) return;
@@ -96,6 +110,8 @@ function AIUsageInner() {
             : null,
         }),
       });
+      setDailyDraft(null);
+      setMonthlyDraft(null);
       await reload();
     } catch (err) {
       setMutationError(
@@ -320,7 +336,7 @@ function AIUsageInner() {
                           type="number"
                           min="1"
                           value={dailyLimit}
-                          onChange={(e) => setDailyLimit(e.target.value)}
+                          onChange={(e) => setDailyDraft(e.target.value)}
                           placeholder={String(s.policy.daily_request_limit ?? "")}
                         />
                       </FormField>
@@ -334,7 +350,7 @@ function AIUsageInner() {
                           type="number"
                           min="100"
                           value={monthlyLimit}
-                          onChange={(e) => setMonthlyLimit(e.target.value)}
+                          onChange={(e) => setMonthlyDraft(e.target.value)}
                           placeholder={String(s.policy.monthly_token_limit ?? "")}
                         />
                       </FormField>
@@ -345,8 +361,7 @@ function AIUsageInner() {
                   </form>
                 ) : (
                   <p className="text-xs text-[var(--nbos-ink-muted)]">
-                    Requires `ai.approve` permission to adjust organization quota
-                    limits.
+                    Requires <span className="nbos-mono">ai.manage</span> permission to adjust organization quota limits.
                   </p>
                 )}
               </PagePanel>

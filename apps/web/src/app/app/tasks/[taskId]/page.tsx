@@ -472,7 +472,9 @@ function TaskDetailInner() {
                   Cancel edit
                 </Button>
               )}
-              {task.status !== "completed" && (
+              {task.status !== "completed" &&
+                task.status !== "cancelled" &&
+                task.status !== "blocked" && (
                 <Button
                   size="sm"
                   disabled={saving}

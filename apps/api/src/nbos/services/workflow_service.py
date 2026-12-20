@@ -277,7 +277,7 @@ async def list_workflow_runs(
 def _format_template(raw: str, payload: dict[str, Any]) -> str:
     result = raw
     for k, v in payload.items():
-        result = result.replace(f"{{{k}}}", str(v))
+        result = result.replace(f"{{{{{k}}}}}", str(v)).replace(f"{{{k}}}", str(v))
     return result
 
 
@@ -300,6 +300,9 @@ async def _execute_workflow_actions(
         cfg = dict(act.get("config") or {})
 
         if cfg.get("simulate_error"):
+            env_name = (settings.environment if settings is not None else "development").lower()
+            if env_name not in {"development", "test"}:
+                raise ValidationError("simulate_error workflow step is disabled outside test/dev.")
             raise RuntimeError(str(cfg.get("simulate_error")))
 
         if act_type == "create_task":
@@ -402,10 +405,19 @@ async def _execute_workflow_actions(
             )[:400]
             perm = str(cfg.get("required_permission") or "org.read")
             if cfg.get("recipient_user_id"):
+                try:
+                    rec_uid = uuid.UUID(str(cfg["recipient_user_id"]))
+                except ValueError as err:
+                    raise ValidationError(
+                        "Workflow notification recipient_user_id must be a valid UUID."
+                    ) from err
+                await ensure_active_org_member(
+                    session, organization_id=organization_id, user_id=rec_uid
+                )
                 rec = await create_notification_if_absent(
                     session,
                     organization_id=organization_id,
-                    recipient_user_id=uuid.UUID(str(cfg["recipient_user_id"])),
+                    recipient_user_id=rec_uid,
                     category="ai_workflow",
                     title=title,
                     body=body,
@@ -626,6 +638,20 @@ async def dispatch_workflow_event(
                 run.error_message = str(exc)[:1000]
             run.completed_at = datetime.now(UTC)
             created_runs.append(run)
+            await record_audit_event(
+                session,
+                action="ai.workflow.dispatch_run",
+                entity_type="ai_workflow",
+                entity_id=str(wf.id),
+                organization_id=organization_id,
+                actor_user_id=tenant.user_id if tenant else wf.created_by_user_id,
+                outcome="success" if run.status == "succeeded" else "failure",
+                metadata={
+                    "workflow_run_id": str(run.id),
+                    "event_type": event_type,
+                    "status": run.status,
+                },
+            )
 
         if commit:
             await session.commit()

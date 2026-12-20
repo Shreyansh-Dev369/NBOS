@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { ModuleAccessGuard } from "@/components/modules/module-shared";
 import { AppShell } from "@/components/shell/app-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -13,6 +14,18 @@ import { useAsyncResource } from "@/lib/use-async-resource";
 import type { ModuleRead } from "@/lib/types";
 
 export default function ModulesPage() {
+  return (
+    <ModuleAccessGuard
+      moduleName="Modules & Capabilities"
+      permission="modules.read"
+      loadingLabel="Loading workspace modules..."
+    >
+      <ModulesPageInner />
+    </ModuleAccessGuard>
+  );
+}
+
+function ModulesPageInner() {
   const { activeMembership, hasPermission, refreshMe } = useAuth();
   const orgId = activeMembership?.organization_id;
 

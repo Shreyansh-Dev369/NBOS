@@ -319,16 +319,13 @@ function FinanceWorkspaceInner() {
   const handleSyncOverdue = async () => {
     setSyncingOverdue(true);
     try {
-      const res = await apiFetch<{
-        overdue_invoices: number;
-        notifications_created: number;
-      }>(
+      const res = await apiFetch<{ created_alerts: number }>(
         `/api/v1/organizations/${orgId}/finance/notifications/sync-overdue`,
         { method: "POST" }
       );
       toast.success(
         "Overdue scan complete",
-        `${res.overdue_invoices} overdue invoices scanned (${res.notifications_created} new alerts queued).`
+        `${res.created_alerts} new overdue alert${res.created_alerts === 1 ? "" : "s"} queued.`
       );
     } catch (err) {
       toast.error(

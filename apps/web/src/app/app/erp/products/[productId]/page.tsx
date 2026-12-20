@@ -111,7 +111,9 @@ function ProductDetailInner() {
             unit: unit.trim(),
             description: description.trim(),
             unit_price: unitPrice.trim(),
-            cost_price: canViewCost && costPrice.trim() ? costPrice.trim() : null,
+            ...(canViewCost
+              ? { cost_price: costPrice.trim() ? costPrice.trim() : null }
+              : {}),
             is_active: isActive,
           }),
         }

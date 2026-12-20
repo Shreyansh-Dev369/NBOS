@@ -24,6 +24,14 @@ class InMemoryRateLimiter:
         now = time.monotonic()
         cutoff = now - window_seconds
         with self._lock:
+            stale_keys = [
+                k
+                for k, q in self._events.items()
+                if not q or q[-1] <= cutoff
+            ]
+            for stale_key in stale_keys:
+                self._events.pop(stale_key, None)
+
             bucket = self._events[key]
             while bucket and bucket[0] <= cutoff:
                 bucket.popleft()

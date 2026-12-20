@@ -499,7 +499,10 @@ async def add_interaction_endpoint(
     "/{entity_type}/{entity_id}/tasks",
     response_model=TaskRead,
     status_code=status.HTTP_201_CREATED,
-    dependencies=[Depends(require_module("tasks"))],
+    dependencies=[
+        Depends(require_module("tasks")),
+        Depends(require_permission("tasks.write")),
+    ],
 )
 async def create_followup_task_endpoint(
     entity_type: CRMEntityType,
