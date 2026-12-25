@@ -2146,6 +2146,19 @@ async def create_job_opening(
     if payload.department_id is not None:
         dept = await _get_dept(session, org_id, payload.department_id)
         dept_name = dept.name
+    if payload.designation_id is not None:
+        desig_ok = (
+            await session.execute(
+                select(HRDesignation.id).where(
+                    HRDesignation.id == payload.designation_id,
+                    HRDesignation.organization_id == org_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if desig_ok is None:
+            raise ValidationError("Selected designation does not belong to this organization.")
+    if payload.hiring_manager_employee_id is not None:
+        await _get_employee_loaded(session, org_id, payload.hiring_manager_employee_id)
     job = HRJobOpening(
         organization_id=org_id,
         code=code,

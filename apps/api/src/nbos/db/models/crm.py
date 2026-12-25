@@ -237,6 +237,24 @@ class CRMDeal(UUIDPrimaryKeyMixin, TimestampMixin, Base):
         nullable=True,
         index=True,
     )
+    product_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("erp_products.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    warehouse_id: Mapped[uuid.UUID | None] = mapped_column(
+        Uuid(as_uuid=True),
+        ForeignKey("warehouses.id", ondelete="SET NULL"),
+        nullable=True,
+        index=True,
+    )
+    product_quantity: Mapped[Decimal | None] = mapped_column(
+        Numeric(14, 3), nullable=True
+    )
+    auto_reserve_on_win: Mapped[bool] = mapped_column(
+        Boolean, default=False, server_default="false", nullable=False
+    )
     owner_user_id: Mapped[uuid.UUID | None] = mapped_column(
         Uuid(as_uuid=True),
         ForeignKey("users.id", ondelete="SET NULL"),
@@ -258,6 +276,8 @@ class CRMDeal(UUIDPrimaryKeyMixin, TimestampMixin, Base):
     stage: Mapped[CRMPipelineStage] = relationship()
     company: Mapped[CRMCompany | None] = relationship()
     contact: Mapped[CRMContact | None] = relationship()
+    product: Mapped[Any] = relationship("ERPProduct", foreign_keys=[product_id])
+    warehouse: Mapped[Any] = relationship("Warehouse", foreign_keys=[warehouse_id])
     owner: Mapped[Any] = relationship("User", foreign_keys=[owner_user_id])
 
 

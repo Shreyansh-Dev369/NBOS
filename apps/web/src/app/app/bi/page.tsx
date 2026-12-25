@@ -6,22 +6,28 @@ import { ModuleAccessGuard, formatMoney } from "@/components/modules/module-shar
 import { AppShell } from "@/components/shell/app-shell";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
-import { FormField, Input } from "@/components/ui/form-field";
+import { FormField, Input, Select } from "@/components/ui/form-field";
 import { MetricStrip } from "@/components/ui/metric-card";
 import { PagePanel } from "@/components/ui/page-panel";
 import { ErrorState, LoadingState } from "@/components/ui/state-view";
-import { API_BASE_URL, apiFetch } from "@/lib/api-client";
+import { ApiClientError, apiFetch, downloadAuthenticatedFile } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useAsyncResource } from "@/lib/use-async-resource";
 
 interface BIReport {
-  filters: { date_from: string | null; date_to: string | null };
-  finance: { total_income?: string; total_expense?: string; outstanding_receivables?: string; currency?: string } | null;
-  crm: { total_leads?: number; open_deals_count?: number; pipeline_value?: string; won_value?: string } | null;
+  filters: { date_from: string | null; date_to: string | null; department_id?: string | null };
+  finance: { total_income?: string; total_expenses?: string; outstanding_balance?: string; currency?: string } | null;
+  crm: { total_leads?: number; open_deals_count?: number; open_pipeline_value?: string; won_deals_value?: string } | null;
   erp_core: { products_count?: number; customers_count?: number; vendors_count?: number } | null;
   projects: { total_projects?: number; active_projects?: number; completed_projects?: number } | null;
   tasks: { total_tasks?: number; completed_tasks?: number; completion_rate_percent?: number } | null;
-  hrms: { total_employees?: number; active_employees?: number; pending_leave_requests?: number; open_job_openings?: number } | null;
+  hrms: {
+    total_employees?: number;
+    active_employees?: number;
+    filtered_department_employees?: number;
+    pending_leave_requests?: number;
+    open_job_openings?: number;
+  } | null;
   payroll: { finalized_runs?: number; total_finalized_gross?: string; total_finalized_net?: string; currency?: string } | null;
   inventory: { tracked_skus?: number; total_available_units?: string; low_stock_count?: number; estimated_stock_value?: string | null } | null;
   warehouse: { warehouse_count?: number; transfers_by_status?: Record<string, number> } | null;
@@ -47,15 +53,31 @@ export default function BusinessIntelligencePage() {
 }
 
 function BIInner() {
-  const { activeMembership, hasPermission } = useAuth();
+  const { activeMembership, hasPermission, isModuleEnabled } = useAuth();
   const orgId = activeMembership?.organization_id;
+  const canListDepts = isModuleEnabled("erp_core") && hasPermission("erp_core.read");
   const [dateFrom, setDateFrom] = useState("");
   const [dateTo, setDateTo] = useState("");
+  const [departmentId, setDepartmentId] = useState("");
+  const [exportErr, setExportErr] = useState<string | null>(null);
 
   const query = new URLSearchParams();
   if (dateFrom) query.set("date_from", dateFrom);
   if (dateTo) query.set("date_to", dateTo);
+  if (departmentId) query.set("department_id", departmentId);
   const qs = query.toString() ? `?${query.toString()}` : "";
+
+  const { data: depts } = useAsyncResource<{ id: string; code: string; name: string }[]>(
+    async () =>
+      canListDepts
+        ? apiFetch<{ id: string; code: string; name: string }[]>(
+            `/api/v1/organizations/${orgId}/erp/departments`
+          ).catch(() => [])
+        : [],
+    [],
+    Boolean(orgId && canListDepts),
+    [orgId, canListDepts]
+  );
 
   const { data, loading, error, reload } = useAsyncResource<BIReport | null>(
     async () => apiFetch<BIReport>(`/api/v1/organizations/${orgId}/bi/overview${qs}`),
@@ -64,12 +86,21 @@ function BIInner() {
     [orgId, qs]
   );
 
-  const downloadCsv = (section: string) => {
+  const downloadCsv = async (section: string) => {
     if (!orgId) return;
+    setExportErr(null);
     const p = new URLSearchParams({ section });
     if (dateFrom) p.set("date_from", dateFrom);
     if (dateTo) p.set("date_to", dateTo);
-    window.open(`${API_BASE_URL}/api/v1/organizations/${orgId}/bi/export?${p.toString()}`, "_blank", "noopener,noreferrer");
+    if (departmentId) p.set("department_id", departmentId);
+    try {
+      await downloadAuthenticatedFile(
+        `/api/v1/organizations/${orgId}/bi/export?${p.toString()}`,
+        `nbos-bi-${section}.csv`
+      );
+    } catch (e) {
+      setExportErr(e instanceof ApiClientError ? e.message : "CSV export failed.");
+    }
   };
 
   return (
@@ -83,7 +114,7 @@ function BIInner() {
             Refresh
           </Button>
           {hasPermission("bi.export") && (
-            <Button size="sm" onClick={() => downloadCsv("executive")}>
+            <Button size="sm" onClick={() => void downloadCsv("executive")}>
               <Download className="h-3.5 w-3.5" aria-hidden="true" />
               Export CSV
             </Button>
@@ -93,22 +124,44 @@ function BIInner() {
     >
       <div className="space-y-6">
         <PagePanel title="Report Filters">
-          <div className="grid gap-3 sm:grid-cols-3">
+          <div className="grid gap-3 sm:grid-cols-4">
             <FormField label="Date From">
               <Input type="date" value={dateFrom} onChange={(e) => setDateFrom(e.target.value)} />
             </FormField>
             <FormField label="Date To">
               <Input type="date" value={dateTo} onChange={(e) => setDateTo(e.target.value)} />
             </FormField>
+            {canListDepts && (
+              <FormField label="Department (HR Filter)">
+                <Select value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
+                  <option value="">All Departments</option>
+                  {depts.map((d) => (
+                    <option key={d.id} value={d.id}>
+                      {d.code} — {d.name}
+                    </option>
+                  ))}
+                </Select>
+              </FormField>
+            )}
             <div className="flex items-end">
-              <Button variant="secondary" size="sm" onClick={() => { setDateFrom(""); setDateTo(""); }}>
-                Reset Dates
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={() => {
+                  setDateFrom("");
+                  setDateTo("");
+                  setDepartmentId("");
+                }}
+              >
+                Reset Filters
               </Button>
             </div>
           </div>
         </PagePanel>
 
-        {error && <ErrorState message={error} onRetry={reload} />}
+        {(exportErr || error) && (
+          <ErrorState message={exportErr ?? error ?? ""} onRetry={reload} />
+        )}
         {loading || !data ? (
           <LoadingState label="Computing live BI metrics..." />
         ) : (
@@ -122,9 +175,9 @@ function BIInner() {
               <MetricStrip
                 items={[
                   { label: "Income", value: formatMoney(data.finance.total_income, data.finance.currency), tone: "success" },
-                  { label: "Expenses", value: formatMoney(data.finance.total_expense, data.finance.currency), tone: "danger" },
-                  { label: "Receivables", value: formatMoney(data.finance.outstanding_receivables, data.finance.currency), tone: "warning" },
-                  { label: "Pipeline Value", value: data.crm ? formatMoney(data.crm.pipeline_value) : "Restricted", tone: "accent" },
+                  { label: "Expenses", value: formatMoney(data.finance.total_expenses, data.finance.currency), tone: "danger" },
+                  { label: "Receivables", value: formatMoney(data.finance.outstanding_balance, data.finance.currency), tone: "warning" },
+                  { label: "Pipeline Value", value: data.crm ? formatMoney(data.crm.open_pipeline_value) : "Restricted", tone: "accent" },
                 ]}
               />
             )}
@@ -135,7 +188,7 @@ function BIInner() {
                   <dl className="space-y-2 text-xs">
                     <div className="flex justify-between"><dt>Leads</dt><dd className="nbos-num font-semibold">{data.crm.total_leads ?? 0}</dd></div>
                     <div className="flex justify-between"><dt>Open Deals</dt><dd className="nbos-num font-semibold">{data.crm.open_deals_count ?? 0}</dd></div>
-                    <div className="flex justify-between"><dt>Won Value</dt><dd className="nbos-num font-semibold text-[var(--nbos-success)]">{formatMoney(data.crm.won_value)}</dd></div>
+                    <div className="flex justify-between"><dt>Won Value</dt><dd className="nbos-num font-semibold text-[var(--nbos-success)]">{formatMoney(data.crm.won_deals_value)}</dd></div>
                   </dl>
                 </PagePanel>
               )}
@@ -154,6 +207,9 @@ function BIInner() {
                 <PagePanel title="HRMS Workforce">
                   <dl className="space-y-2 text-xs">
                     <div className="flex justify-between"><dt>Total / Active Staff</dt><dd className="nbos-num font-semibold">{data.hrms.total_employees ?? 0} / {data.hrms.active_employees ?? 0}</dd></div>
+                    {typeof data.hrms.filtered_department_employees === "number" && (
+                      <div className="flex justify-between"><dt>Selected Dept Staff</dt><dd className="nbos-num font-semibold text-[var(--nbos-accent)]">{data.hrms.filtered_department_employees}</dd></div>
+                    )}
                     <div className="flex justify-between"><dt>Pending Leave</dt><dd className="nbos-num font-semibold">{data.hrms.pending_leave_requests ?? 0}</dd></div>
                     <div className="flex justify-between"><dt>Open Job Roles</dt><dd className="nbos-num font-semibold">{data.hrms.open_job_openings ?? 0}</dd></div>
                   </dl>

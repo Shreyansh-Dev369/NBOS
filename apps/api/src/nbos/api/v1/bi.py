@@ -41,6 +41,7 @@ async def bi_export_csv_endpoint(
     section: str = Query(default="executive"),
     date_from: date | None = Query(default=None),
     date_to: date | None = Query(default=None),
+    department_id: uuid.UUID | None = Query(default=None),
     tenant: TenantContext = Depends(require_module_and_permission("bi", "bi.export")),
     session: AsyncSession = Depends(get_db_session),
 ) -> Response:
@@ -50,6 +51,7 @@ async def bi_export_csv_endpoint(
         section=section,
         date_from=date_from,
         date_to=date_to,
+        department_id=department_id,
     )
     return Response(
         content=csv_content,

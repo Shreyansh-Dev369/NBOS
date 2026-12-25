@@ -530,6 +530,17 @@ async def create_rfq(
     session: AsyncSession, *, tenant: TenantContext, payload: RFQCreate, ip_address: str
 ) -> RFQRead:
     org_id = tenant.organization_id
+    if payload.purchase_request_id is not None:
+        pr = (
+            await session.execute(
+                select(PurchaseRequest.id).where(
+                    PurchaseRequest.id == payload.purchase_request_id,
+                    PurchaseRequest.organization_id == org_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if pr is None:
+            raise ValidationError("Purchase request does not belong to this organization.")
     rfq = RFQ(
         organization_id=org_id,
         rfq_number=_gen_ref("RFQ"),
@@ -542,6 +553,16 @@ async def create_rfq(
     session.add(rfq)
     await session.flush()
     for it in payload.items:
+        if it.product_id is not None:
+            ok = (
+                await session.execute(
+                    select(ERPProduct.id).where(
+                        ERPProduct.id == it.product_id, ERPProduct.organization_id == org_id
+                    )
+                )
+            ).scalar_one_or_none()
+            if ok is None:
+                raise ValidationError("Product does not belong to this organization.")
         session.add(
             RFQItem(
                 organization_id=org_id,
@@ -633,6 +654,8 @@ async def create_quotation(
     ).scalar_one_or_none()
     if rfq is None or vendor is None:
         raise ValidationError("RFQ and supplier must belong to this organization.")
+    if rfq.status != "open":
+        raise ConflictError(f"Cannot submit quotations for RFQ in status '{rfq.status}'.")
     qrec = SupplierQuotation(
         organization_id=org_id,
         rfq_id=rfq.id,
@@ -648,6 +671,16 @@ async def create_quotation(
     await session.flush()
     total = ZERO
     for it in payload.items:
+        if it.product_id is not None:
+            ok = (
+                await session.execute(
+                    select(ERPProduct.id).where(
+                        ERPProduct.id == it.product_id, ERPProduct.organization_id == org_id
+                    )
+                )
+            ).scalar_one_or_none()
+            if ok is None:
+                raise ValidationError("Product does not belong to this organization.")
         q = qty(it.quantity)
         cost = money(it.unit_cost)
         lt = money(q * cost)
@@ -723,6 +756,84 @@ async def list_quotations(
         )
         for q in rows
     ]
+
+
+async def select_quotation(
+    session: AsyncSession,
+    *,
+    tenant: TenantContext,
+    quotation_id: uuid.UUID,
+    ip_address: str,
+) -> SupplierQuotationRead:
+    org_id = tenant.organization_id
+    target = (
+        await session.execute(
+            select(SupplierQuotation)
+            .where(
+                SupplierQuotation.id == quotation_id,
+                SupplierQuotation.organization_id == org_id,
+            )
+            .options(selectinload(SupplierQuotation.vendor))
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    if target is None:
+        raise NotFoundError("Supplier quotation was not found.")
+    rfq = (
+        await session.execute(
+            select(RFQ)
+            .where(RFQ.id == target.rfq_id, RFQ.organization_id == org_id)
+            .with_for_update()
+        )
+    ).scalar_one()
+    if rfq.status in {"closed", "cancelled"}:
+        raise ConflictError(f"Cannot select a quotation on a {rfq.status} RFQ.")
+    if rfq.status == "awarded" and target.status != "selected":
+        raise ConflictError("RFQ has already been awarded to another supplier.")
+    siblings = (
+        (
+            await session.execute(
+                select(SupplierQuotation).where(
+                    SupplierQuotation.organization_id == org_id,
+                    SupplierQuotation.rfq_id == rfq.id,
+                )
+            )
+        )
+        .scalars()
+        .all()
+    )
+    for sib in siblings:
+        sib.status = "selected" if sib.id == target.id else "rejected"
+    rfq.status = "awarded"
+    await record_audit_event(
+        session,
+        action="procurement.quotation.select",
+        entity_type="supplier_quotation",
+        entity_id=str(target.id),
+        organization_id=org_id,
+        actor_user_id=tenant.user_id,
+        ip_address=ip_address,
+        metadata={
+            "rfq_number": rfq.rfq_number,
+            "vendor_code": target.vendor.vendor_code,
+            "total_amount": str(target.total_amount),
+        },
+    )
+    await session.commit()
+    return SupplierQuotationRead(
+        id=target.id,
+        rfq_id=target.rfq_id,
+        vendor_id=target.vendor_id,
+        vendor_name=target.vendor.name,
+        quote_reference=target.quote_reference,
+        currency=target.currency,
+        total_amount=target.total_amount,
+        valid_until=target.valid_until,
+        lead_time_days=target.lead_time_days,
+        status=target.status,
+        notes=target.notes,
+        created_at=target.created_at,
+    )
 
 
 # ---- Purchase Orders, GRNs, Supplier Invoices & Returns ----
@@ -1317,8 +1428,56 @@ async def create_purchase_return(
     ip_address: str,
 ) -> PurchaseReturnRead:
     org_id = tenant.organization_id
-    po = await _load_po(session, org_id, payload.purchase_order_id)
+    po = await _load_po(session, org_id, payload.purchase_order_id, for_update=True)
+    if po.status not in {"partially_received", "received", "closed"}:
+        raise ConflictError(
+            "Purchase returns require received goods on the purchase order "
+            f"(current: {po.status})."
+        )
     wh_id = payload.warehouse_id or po.warehouse_id
+    if wh_id is not None:
+        wh_ok = (
+            await session.execute(
+                select(Warehouse.id).where(
+                    Warehouse.id == wh_id, Warehouse.organization_id == org_id
+                )
+            )
+        ).scalar_one_or_none()
+        if wh_ok is None:
+            raise ValidationError("Warehouse does not belong to this organization.")
+    received_by_prod: dict[uuid.UUID, Decimal] = {}
+    for poi in po.items:
+        if poi.product_id is not None and poi.received_qty > ZERO_QTY:
+            received_by_prod[poi.product_id] = qty(
+                received_by_prod.get(poi.product_id, ZERO_QTY) + poi.received_qty
+            )
+    prior_rows = (
+        await session.execute(
+            select(
+                PurchaseReturnItem.product_id,
+                func.coalesce(func.sum(PurchaseReturnItem.quantity), 0),
+            )
+            .join(PurchaseReturn, PurchaseReturn.id == PurchaseReturnItem.purchase_return_id)
+            .where(
+                PurchaseReturn.organization_id == org_id,
+                PurchaseReturn.purchase_order_id == po.id,
+            )
+            .group_by(PurchaseReturnItem.product_id)
+        )
+    ).all()
+    prior_returned = {pid: qty(Decimal(str(total_q))) for pid, total_q in prior_rows}
+    for it in payload.items:
+        q = qty(it.quantity)
+        if it.product_id not in received_by_prod:
+            raise ValidationError("Returned product was not received on this purchase order.")
+        already = prior_returned.get(it.product_id, ZERO_QTY)
+        remaining_returnable = qty(received_by_prod[it.product_id] - already)
+        if q > remaining_returnable:
+            raise ConflictError(
+                f"Return quantity ({q}) exceeds returnable received quantity "
+                f"({remaining_returnable})."
+            )
+        prior_returned[it.product_id] = qty(already + q)
     ret = PurchaseReturn(
         organization_id=org_id,
         return_number=_gen_ref("PRET"),
@@ -1665,8 +1824,31 @@ async def create_exception(
     payload: SupplyChainExceptionCreate,
     ip_address: str,
 ) -> SupplyChainExceptionRead:
+    org_id = tenant.organization_id
+    if payload.purchase_order_id is not None:
+        po_ok = (
+            await session.execute(
+                select(PurchaseOrder.id).where(
+                    PurchaseOrder.id == payload.purchase_order_id,
+                    PurchaseOrder.organization_id == org_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if po_ok is None:
+            raise ValidationError("Purchase order does not belong to this organization.")
+    if payload.product_id is not None:
+        prod_ok = (
+            await session.execute(
+                select(ERPProduct.id).where(
+                    ERPProduct.id == payload.product_id,
+                    ERPProduct.organization_id == org_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if prod_ok is None:
+            raise ValidationError("Product does not belong to this organization.")
     exc = SupplyChainException(
-        organization_id=tenant.organization_id,
+        organization_id=org_id,
         exception_type=payload.exception_type,
         severity=payload.severity,
         title=payload.title.strip(),

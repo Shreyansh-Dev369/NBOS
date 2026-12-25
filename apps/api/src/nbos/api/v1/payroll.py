@@ -22,6 +22,7 @@ from nbos.schemas.payroll import (
     PayrollCompensationRead,
     PayrollComponentCreate,
     PayrollComponentRead,
+    PayrollComponentUpdate,
     PayrollPayslipRead,
     PayrollPeriodCreate,
     PayrollPeriodRead,
@@ -55,6 +56,7 @@ from nbos.services.payroll_service import (
     list_rule_sets,
     list_structures,
     submit_payroll_run,
+    update_component,
 )
 
 router = APIRouter(
@@ -115,6 +117,24 @@ async def create_component_endpoint(
 ) -> PayrollComponentRead:
     c = await create_component(
         session, tenant=tenant, payload=payload, ip_address=get_client_ip(request)
+    )
+    return PayrollComponentRead.model_validate(c, from_attributes=True)
+
+
+@router.patch("/components/{component_id}", response_model=PayrollComponentRead)
+async def update_component_endpoint(
+    component_id: uuid.UUID,
+    payload: PayrollComponentUpdate,
+    request: Request,
+    tenant: TenantContext = Depends(require_module_and_permission("payroll", "payroll.write")),
+    session: AsyncSession = Depends(get_db_session),
+) -> PayrollComponentRead:
+    c = await update_component(
+        session,
+        tenant=tenant,
+        component_id=component_id,
+        payload=payload,
+        ip_address=get_client_ip(request),
     )
     return PayrollComponentRead.model_validate(c, from_attributes=True)
 

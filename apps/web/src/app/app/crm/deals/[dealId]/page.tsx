@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useState, type FormEvent } from "react";
-import { ArrowUpRight, CheckCircle2, Edit3, FolderKanban, Trash2, XCircle } from "lucide-react";
+import { ArrowUpRight, CheckCircle2, Edit3, FolderKanban, Package, Trash2, XCircle } from "lucide-react";
 import { useAuth } from "@/lib/auth-context";
 import { apiFetch, ApiClientError } from "@/lib/api-client";
 import { useAsyncResource } from "@/lib/use-async-resource";
@@ -72,10 +72,19 @@ function DealDetailInner() {
     isModuleEnabled("projects") && hasPermission("projects.read");
   const canWriteProjects =
     isModuleEnabled("projects") && hasPermission("projects.write");
+  const canReadInventory =
+    isModuleEnabled("inventory") &&
+    isModuleEnabled("warehouse") &&
+    hasPermission("inventory.read");
+  const canWriteInventory =
+    isModuleEnabled("inventory") &&
+    isModuleEnabled("warehouse") &&
+    hasPermission("inventory.write");
   const canReadMembers = hasPermission("members.read");
 
   const [updatingStage, setUpdatingStage] = useState(false);
   const [launchingProject, setLaunchingProject] = useState(false);
+  const [stockBusy, setStockBusy] = useState(false);
   const [lostModalOpen, setLostModalOpen] = useState(false);
   const [lostReason, setLostReason] = useState("");
   const [editModalOpen, setEditModalOpen] = useState(false);
@@ -93,6 +102,10 @@ function DealDetailInner() {
   const [editOwnerId, setEditOwnerId] = useState("");
   const [editCloseDate, setEditCloseDate] = useState("");
   const [editNotes, setEditNotes] = useState("");
+  const [editProductId, setEditProductId] = useState("");
+  const [editWarehouseId, setEditWarehouseId] = useState("");
+  const [editProductQty, setEditProductQty] = useState("");
+  const [editAutoReserve, setEditAutoReserve] = useState(false);
   const [editError, setEditError] = useState<string | null>(null);
   const [savingEdit, setSavingEdit] = useState(false);
 
@@ -102,10 +115,12 @@ function DealDetailInner() {
     companies: CRMCompanyRead[];
     contacts: CRMContactRead[];
     customers: ERPCustomerRead[];
+    products: { id: string; sku: string; name: string }[];
+    warehouses: { id: string; code: string; name: string }[];
     members: MemberRead[];
   }>(
     async () => {
-      const [deal, pipeline, compRes, contRes, custRes, members] =
+      const [deal, pipeline, compRes, contRes, custRes, prodRes, whRes, members] =
         await Promise.all([
           apiFetch<CRMDealDetailRead>(
             `/api/v1/organizations/${orgId}/crm/deals/${dealId}`
@@ -124,6 +139,16 @@ function DealDetailInner() {
                 `/api/v1/organizations/${orgId}/erp/customers?limit=100`
               ).catch(() => ({ items: [], total: 0, limit: 100, offset: 0 }))
             : Promise.resolve({ items: [], total: 0, limit: 100, offset: 0 }),
+          canReadInventory
+            ? apiFetch<PaginatedResponse<{ id: string; sku: string; name: string }>>(
+                `/api/v1/organizations/${orgId}/erp/products?limit=100`
+              ).catch(() => ({ items: [], total: 0, limit: 100, offset: 0 }))
+            : Promise.resolve({ items: [], total: 0, limit: 100, offset: 0 }),
+          canReadInventory
+            ? apiFetch<{ id: string; code: string; name: string }[]>(
+                `/api/v1/organizations/${orgId}/warehouses`
+              ).catch(() => [])
+            : Promise.resolve([]),
           canReadMembers
             ? apiFetch<MemberRead[]>(
                 `/api/v1/organizations/${orgId}/members`
@@ -136,6 +161,8 @@ function DealDetailInner() {
         companies: compRes.items,
         contacts: contRes.items,
         customers: custRes.items,
+        products: prodRes.items,
+        warehouses: whRes,
         members,
       };
     },
@@ -145,10 +172,12 @@ function DealDetailInner() {
       companies: [],
       contacts: [],
       customers: [],
+      products: [],
+      warehouses: [],
       members: [],
     },
     Boolean(orgId && dealId),
-    [orgId, dealId, canReadCustomers, canReadMembers]
+    [orgId, dealId, canReadCustomers, canReadInventory, canReadMembers]
   );
 
   const deal = data.deal;
@@ -222,8 +251,50 @@ function DealDetailInner() {
     setEditOwnerId(deal.owner_user_id ?? "");
     setEditCloseDate(deal.expected_close_date ?? "");
     setEditNotes(deal.notes);
+    setEditProductId(deal.product_id ?? "");
+    setEditWarehouseId(deal.warehouse_id ?? "");
+    setEditProductQty(deal.product_quantity ?? "");
+    setEditAutoReserve(Boolean(deal.auto_reserve_on_win));
     setEditError(null);
     setEditModalOpen(true);
+  };
+
+  const handleReserveStock = async () => {
+    if (!deal) return;
+    setStockBusy(true);
+    try {
+      await apiFetch(`/api/v1/organizations/${orgId}/crm/deals/${deal.id}/reserve-stock`, {
+        method: "POST",
+      });
+      toast.success("Stock reserved", "Reservation recorded against linked warehouse.");
+      reload();
+    } catch (err) {
+      toast.error(
+        "Reservation failed",
+        err instanceof ApiClientError ? err.message : "Could not reserve stock."
+      );
+    } finally {
+      setStockBusy(false);
+    }
+  };
+
+  const handleReleaseStock = async () => {
+    if (!deal) return;
+    setStockBusy(true);
+    try {
+      await apiFetch(`/api/v1/organizations/${orgId}/crm/deals/${deal.id}/release-stock`, {
+        method: "POST",
+      });
+      toast.success("Reservation released", "Reserved inventory returned to available stock.");
+      reload();
+    } catch (err) {
+      toast.error(
+        "Release failed",
+        err instanceof ApiClientError ? err.message : "Could not release stock."
+      );
+    } finally {
+      setStockBusy(false);
+    }
   };
 
   const handleSaveEdit = async (e: FormEvent) => {
@@ -245,6 +316,14 @@ function DealDetailInner() {
           probability: Number(editProb),
           expected_close_date: editCloseDate || null,
           notes: editNotes.trim(),
+          ...(canReadInventory
+            ? {
+                product_id: editProductId || null,
+                warehouse_id: editWarehouseId || null,
+                product_quantity: editProductQty ? editProductQty.trim() : null,
+                auto_reserve_on_win: editAutoReserve,
+              }
+            : {}),
         }),
       });
       setEditModalOpen(false);
@@ -521,6 +600,61 @@ function DealDetailInner() {
                 </Button>
               )
             )}
+
+            {canReadInventory && (
+              <div className="space-y-2 border-t border-[var(--nbos-border-subtle)] pt-3">
+                <p className="flex items-center gap-1.5 font-semibold text-[var(--nbos-ink-primary)]">
+                  <Package className="h-3.5 w-3.5 text-[var(--nbos-accent)]" aria-hidden="true" />
+                  Inventory Reservation
+                </p>
+                {deal.product_sku && deal.warehouse_name && deal.product_quantity ? (
+                  <p className="text-[11px] text-[var(--nbos-ink-secondary)]">
+                    {deal.product_quantity} × {deal.product_sku} ({deal.warehouse_name})
+                    {deal.auto_reserve_on_win ? " · Auto-reserve on Win" : " · Manual reserve"}
+                  </p>
+                ) : (
+                  <p className="text-[11px] text-[var(--nbos-ink-muted)]">
+                    Link a product, warehouse, and quantity in Edit Deal to enable stock reservation.
+                  </p>
+                )}
+                {deal.linked_reservation && (
+                  <div className="flex items-center justify-between rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-2)] px-2.5 py-2">
+                    <span className="nbos-mono text-[11px]">
+                      {deal.linked_reservation.quantity} × {deal.linked_reservation.product_sku}
+                    </span>
+                    <Badge tone={getStatusBadgeTone(deal.linked_reservation.status)}>
+                      {deal.linked_reservation.status}
+                    </Badge>
+                  </div>
+                )}
+                {canWriteInventory && deal.product_id && deal.warehouse_id && deal.product_quantity && (
+                  deal.linked_reservation?.status === "active" ? (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      className="w-full"
+                      loading={stockBusy}
+                      onClick={() => void handleReleaseStock()}
+                    >
+                      Release Reserved Stock
+                    </Button>
+                  ) : (
+                    deal.status !== "lost" &&
+                    deal.linked_reservation?.status !== "fulfilled" && (
+                      <Button
+                        size="sm"
+                        variant="secondary"
+                        className="w-full"
+                        loading={stockBusy}
+                        onClick={() => void handleReserveStock()}
+                      >
+                        Reserve Stock
+                      </Button>
+                    )
+                  )
+                )}
+              </div>
+            )}
           </div>
         </PagePanel>
       </div>
@@ -680,6 +814,61 @@ function DealDetailInner() {
                 ))}
               </Select>
             </FormField>
+          )}
+          {canReadInventory && (
+            <div className="space-y-3 rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-subtle)] p-3">
+              <p className="text-xs font-semibold">Inventory Linkage (Optional)</p>
+              <div className="grid gap-3 sm:grid-cols-3">
+                <FormField label="Product SKU" htmlFor="ed-prod">
+                  <Select
+                    id="ed-prod"
+                    value={editProductId}
+                    onChange={(e) => setEditProductId(e.target.value)}
+                  >
+                    <option value="">None</option>
+                    {data.products.map((p) => (
+                      <option key={p.id} value={p.id}>
+                        {p.sku} — {p.name}
+                      </option>
+                    ))}
+                  </Select>
+                </FormField>
+                <FormField label="Warehouse" htmlFor="ed-wh">
+                  <Select
+                    id="ed-wh"
+                    value={editWarehouseId}
+                    onChange={(e) => setEditWarehouseId(e.target.value)}
+                  >
+                    <option value="">None</option>
+                    {data.warehouses.map((w) => (
+                      <option key={w.id} value={w.id}>
+                        {w.code} — {w.name}
+                      </option>
+                    ))}
+                  </Select>
+                </FormField>
+                <FormField label="Quantity" htmlFor="ed-qty">
+                  <Input
+                    id="ed-qty"
+                    type="number"
+                    step="0.001"
+                    min="0.001"
+                    value={editProductQty}
+                    onChange={(e) => setEditProductQty(e.target.value)}
+                  />
+                </FormField>
+              </div>
+              {canWriteInventory && (
+                <label className="flex cursor-pointer items-center gap-1.5 text-xs">
+                  <input
+                    type="checkbox"
+                    checked={editAutoReserve}
+                    onChange={(e) => setEditAutoReserve(e.target.checked)}
+                  />
+                  Auto-reserve stock when moved to Won (auto-releases if Lost)
+                </label>
+              )}
+            </div>
           )}
           <FormField label="Notes" htmlFor="ed-notes">
             <Textarea

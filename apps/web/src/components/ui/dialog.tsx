@@ -17,7 +17,7 @@ export function Dialog({
   open: boolean;
   title: string;
   description?: string;
-  size?: "md" | "lg";
+  size?: "md" | "lg" | "xl";
   onClose: () => void;
   children: ReactNode;
 }) {
@@ -71,7 +71,8 @@ export function Dialog({
 
   if (!open) return null;
 
-  const widthClass = size === "lg" ? "max-w-2xl" : "max-w-lg";
+  const widthClass =
+    size === "xl" ? "max-w-4xl" : size === "lg" ? "max-w-2xl" : "max-w-lg";
 
   return (
     <div

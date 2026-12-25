@@ -52,6 +52,22 @@ async def get_bi_executive_report(
     org_id = tenant.organization_id
     restricted_sections: list[str] = []
 
+    # Validate department_id belongs to this organization (prevent cross-tenant probing)
+    if department_id is not None:
+        from nbos.core.errors import NotFoundError
+        from nbos.db.models import ERPDepartment
+
+        dept_exists = (
+            await session.execute(
+                select(ERPDepartment.id).where(
+                    ERPDepartment.id == department_id,
+                    ERPDepartment.organization_id == org_id,
+                )
+            )
+        ).scalar_one_or_none()
+        if dept_exists is None:
+            raise NotFoundError("Department was not found in this organization.")
+
     finance_data: dict[str, Any] | None = None
     if _can(tenant, "finance", "finance.read"):
         fs = await get_finance_summary(session, tenant=tenant, date_from=date_from, date_to=date_to)
@@ -119,30 +135,36 @@ async def get_bi_executive_report(
             hrms_data["filtered_department_employees"] = dept_emp
         if "hr.attendance.read" in tenant.permissions:
             att_filters = [HRAttendanceRecord.organization_id == org_id]
+            if department_id is not None:
+                att_filters.append(HREmployee.department_id == department_id)
             if date_from:
                 att_filters.append(HRAttendanceRecord.attendance_date >= date_from)
             if date_to:
                 att_filters.append(HRAttendanceRecord.attendance_date <= date_to)
+            att_stmt = select(HRAttendanceRecord.status, func.count(HRAttendanceRecord.id))
+            if department_id is not None:
+                att_stmt = att_stmt.join(
+                    HREmployee, HREmployee.id == HRAttendanceRecord.employee_id
+                )
             att_rows = (
                 await session.execute(
-                    select(HRAttendanceRecord.status, func.count(HRAttendanceRecord.id))
-                    .where(*att_filters)
-                    .group_by(HRAttendanceRecord.status)
+                    att_stmt.where(*att_filters).group_by(HRAttendanceRecord.status)
                 )
             ).all()
             hrms_data["attendance_breakdown"] = {str(s): int(c) for s, c in att_rows}
         if "hr.leave.read" in tenant.permissions:
             lv_filters = [HRLeaveRequest.organization_id == org_id]
+            if department_id is not None:
+                lv_filters.append(HREmployee.department_id == department_id)
             if date_from:
-                lv_filters.append(HRLeaveRequest.start_date >= date_from)
+                lv_filters.append(HRLeaveRequest.end_date >= date_from)
             if date_to:
-                lv_filters.append(HRLeaveRequest.end_date <= date_to)
+                lv_filters.append(HRLeaveRequest.start_date <= date_to)
+            lv_stmt = select(HRLeaveRequest.status, func.count(HRLeaveRequest.id))
+            if department_id is not None:
+                lv_stmt = lv_stmt.join(HREmployee, HREmployee.id == HRLeaveRequest.employee_id)
             lv_rows = (
-                await session.execute(
-                    select(HRLeaveRequest.status, func.count(HRLeaveRequest.id))
-                    .where(*lv_filters)
-                    .group_by(HRLeaveRequest.status)
-                )
+                await session.execute(lv_stmt.where(*lv_filters).group_by(HRLeaveRequest.status))
             ).all()
             hrms_data["leave_breakdown"] = {str(s): int(c) for s, c in lv_rows}
     else:
@@ -264,6 +286,7 @@ async def export_bi_csv(
     section: str,
     date_from: date | None = None,
     date_to: date | None = None,
+    department_id: uuid.UUID | None = None,
 ) -> tuple[str, str]:
     section_norm = section.strip().lower()
     perm_map: dict[str, tuple[str, str]] = {
@@ -281,7 +304,11 @@ async def export_bi_csv(
         raise AuthorizationError(f"Exporting '{section_norm}' requires '{req_perm}'.")
 
     report = await get_bi_executive_report(
-        session, tenant=tenant, date_from=date_from, date_to=date_to
+        session,
+        tenant=tenant,
+        date_from=date_from,
+        date_to=date_to,
+        department_id=department_id,
     )
     buf = io.StringIO()
     writer = csv.writer(buf)
@@ -307,6 +334,8 @@ async def export_bi_csv(
             "hrms",
             "payroll",
             "inventory",
+            "warehouse",
+            "procurement",
             "supply_chain",
             "marketing",
             "helpdesk",

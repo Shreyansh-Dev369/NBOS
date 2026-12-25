@@ -47,6 +47,15 @@ class PayrollComponentCreate(BaseModel):
     default_percent: Decimal = Field(default=Decimal("0.00"), ge=0, le=100)
 
 
+class PayrollComponentUpdate(BaseModel):
+    name: str | None = Field(default=None, min_length=2, max_length=120)
+    kind: ComponentKind | None = None
+    calc_method: CalcMethod | None = None
+    default_amount: Decimal | None = Field(default=None, ge=0)
+    default_percent: Decimal | None = Field(default=None, ge=0, le=100)
+    is_active: bool | None = None
+
+
 class PayrollComponentRead(BaseModel):
     id: uuid.UUID
     code: str

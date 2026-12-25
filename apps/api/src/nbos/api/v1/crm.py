@@ -26,6 +26,7 @@ from nbos.schemas.crm import (
     CRMDealCreate,
     CRMDealCreateProjectRequest,
     CRMDealDetailRead,
+    CRMDealLinkedReservationRead,
     CRMDealRead,
     CRMDealUpdate,
     CRMEntityType,
@@ -67,6 +68,8 @@ from nbos.services.crm_service import (
     list_crm_activities,
     list_deals,
     list_leads,
+    release_deal_stock,
+    reserve_deal_stock,
     update_company,
     update_contact,
     update_deal,
@@ -470,6 +473,46 @@ async def create_project_from_deal_endpoint(
     if not created:
         response.status_code = status.HTTP_200_OK
     return detail
+
+
+@router.post(
+    "/deals/{deal_id}/reserve-stock",
+    response_model=CRMDealLinkedReservationRead,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[
+        Depends(require_module("inventory")),
+        Depends(require_module("warehouse")),
+        Depends(require_permission("inventory.write")),
+    ],
+)
+async def reserve_deal_stock_endpoint(
+    deal_id: uuid.UUID,
+    request: Request,
+    tenant: TenantContext = Depends(require_permission("crm.write")),
+    session: AsyncSession = Depends(get_db_session),
+) -> CRMDealLinkedReservationRead:
+    return await reserve_deal_stock(
+        session, tenant=tenant, deal_id=deal_id, ip_address=get_client_ip(request)
+    )
+
+
+@router.post(
+    "/deals/{deal_id}/release-stock",
+    response_model=CRMDealLinkedReservationRead,
+    dependencies=[
+        Depends(require_module("inventory")),
+        Depends(require_permission("inventory.write")),
+    ],
+)
+async def release_deal_stock_endpoint(
+    deal_id: uuid.UUID,
+    request: Request,
+    tenant: TenantContext = Depends(require_permission("crm.write")),
+    session: AsyncSession = Depends(get_db_session),
+) -> CRMDealLinkedReservationRead:
+    return await release_deal_stock(
+        session, tenant=tenant, deal_id=deal_id, ip_address=get_client_ip(request)
+    )
 
 
 @router.post(

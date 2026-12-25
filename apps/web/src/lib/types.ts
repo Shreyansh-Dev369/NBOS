@@ -981,6 +981,13 @@ export interface CRMDealRead {
   contact_id: string | null;
   contact_name: string | null;
   erp_customer_id?: string | null;
+  product_id?: string | null;
+  product_sku?: string | null;
+  product_name?: string | null;
+  warehouse_id?: string | null;
+  warehouse_name?: string | null;
+  product_quantity?: string | null;
+  auto_reserve_on_win?: boolean;
   owner_user_id: string | null;
   owner_name: string | null;
   value_amount: string;
@@ -1029,10 +1036,23 @@ export interface CRMDealLinkedProjectRead {
   progress_percent: number;
 }
 
+export interface CRMDealLinkedReservationRead {
+  id: string;
+  product_id: string;
+  product_sku: string;
+  product_name: string;
+  warehouse_id: string;
+  warehouse_name: string;
+  quantity: string;
+  status: string;
+  created_at: string;
+}
+
 export interface CRMDealDetailRead extends CRMDealRead {
   interactions: CRMInteractionRead[];
   tasks: TaskRead[];
   linked_project?: CRMDealLinkedProjectRead | null;
+  linked_reservation?: CRMDealLinkedReservationRead | null;
 }
 
 export interface CRMContactDetailRead extends CRMContactRead {

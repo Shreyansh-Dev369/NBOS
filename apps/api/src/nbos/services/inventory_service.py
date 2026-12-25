@@ -150,6 +150,18 @@ async def apply_stock_movement(
     else:
         wh = await _get_default_warehouse(session, org_id=org_id)
 
+    if payload.location_id is not None:
+        loc_stmt = select(WarehouseLocation.id).where(
+            WarehouseLocation.id == payload.location_id,
+            WarehouseLocation.organization_id == org_id,
+        )
+        if wh is not None:
+            loc_stmt = loc_stmt.where(WarehouseLocation.warehouse_id == wh.id)
+        if (await session.execute(loc_stmt)).scalar_one_or_none() is None:
+            raise ValidationError(
+                "Warehouse location does not belong to this organization or warehouse."
+            )
+
     can_override = prod.allow_negative_stock and "inventory.override_negative" in tenant.permissions
     bucket = "available"
     unit_cost = money(payload.unit_cost) if payload.unit_cost is not None else prod.cost_price
@@ -471,8 +483,52 @@ async def create_reservation(
     tenant: TenantContext,
     payload: InventoryReservationCreate,
     ip_address: str,
+    source_module: str = "inventory",
+    idempotency_key: str | None = None,
+    commit: bool = True,
 ) -> InventoryReservationRead:
     org_id = tenant.organization_id
+    if idempotency_key:
+        existing_mv = (
+            await session.execute(
+                select(ERPInventoryMovement).where(
+                    ERPInventoryMovement.organization_id == org_id,
+                    ERPInventoryMovement.idempotency_key == idempotency_key,
+                )
+            )
+        ).scalar_one_or_none()
+        if existing_mv is not None and payload.reference_type and payload.reference_id:
+            existing_res = (
+                await session.execute(
+                    select(InventoryReservation)
+                    .where(
+                        InventoryReservation.organization_id == org_id,
+                        InventoryReservation.reference_type == payload.reference_type.strip(),
+                        InventoryReservation.reference_id == payload.reference_id.strip(),
+                    )
+                    .options(
+                        selectinload(InventoryReservation.product),
+                        selectinload(InventoryReservation.warehouse),
+                    )
+                    .order_by(InventoryReservation.created_at.desc())
+                    .limit(1)
+                )
+            ).scalar_one_or_none()
+            if existing_res is not None:
+                return InventoryReservationRead(
+                    id=existing_res.id,
+                    product_id=existing_res.product_id,
+                    product_sku=existing_res.product.sku,
+                    product_name=existing_res.product.name,
+                    warehouse_id=existing_res.warehouse_id,
+                    warehouse_name=existing_res.warehouse.name,
+                    quantity=existing_res.quantity,
+                    reference_type=existing_res.reference_type,
+                    reference_id=existing_res.reference_id,
+                    status=existing_res.status,
+                    notes=existing_res.notes,
+                    created_at=existing_res.created_at,
+                )
     prod = (
         await session.execute(
             select(ERPProduct)
@@ -489,6 +545,10 @@ async def create_reservation(
     ).scalar_one_or_none()
     if prod is None or wh is None:
         raise ValidationError("Product and warehouse must belong to this organization.")
+    if not prod.track_inventory:
+        raise ValidationError(
+            f"Product {prod.sku} does not track inventory; enable inventory tracking first."
+        )
     lvl = await _get_or_create_stock_level(
         session, org_id=org_id, warehouse_id=wh.id, product_id=prod.id
     )
@@ -520,9 +580,10 @@ async def create_reservation(
             stock_bucket="reserved",
             quantity_delta=q,
             balance_after=prod.stock_quantity,
-            source_module="inventory",
+            source_module=source_module,
             reference_type=res.reference_type,
             reference_id=res.reference_id,
+            idempotency_key=idempotency_key,
             notes=res.notes or "Stock reserved",
             actor_user_id=tenant.user_id,
         )
@@ -536,9 +597,17 @@ async def create_reservation(
         organization_id=org_id,
         actor_user_id=tenant.user_id,
         ip_address=ip_address,
-        metadata={"sku": prod.sku, "qty": str(q), "warehouse": wh.code},
+        metadata={
+            "sku": prod.sku,
+            "qty": str(q),
+            "warehouse": wh.code,
+            "source_module": source_module,
+            "reference_type": res.reference_type,
+            "reference_id": res.reference_id,
+        },
     )
-    await session.commit()
+    if commit:
+        await session.commit()
     return InventoryReservationRead(
         id=res.id,
         product_id=prod.id,
@@ -599,6 +668,8 @@ async def release_reservation(
     reservation_id: uuid.UUID,
     fulfill: bool,
     ip_address: str,
+    source_module: str = "inventory",
+    commit: bool = True,
 ) -> InventoryReservationRead:
     org_id = tenant.organization_id
     res = (
@@ -641,7 +712,7 @@ async def release_reservation(
                 stock_bucket="available",
                 quantity_delta=-res.quantity,
                 balance_after=prod.stock_quantity,
-                source_module="inventory",
+                source_module=source_module,
                 reference_type=res.reference_type,
                 reference_id=res.reference_id,
                 notes="Reservation fulfilled",
@@ -659,7 +730,7 @@ async def release_reservation(
                 stock_bucket="reserved",
                 quantity_delta=-res.quantity,
                 balance_after=res.product.stock_quantity,
-                source_module="inventory",
+                source_module=source_module,
                 reference_type=res.reference_type,
                 reference_id=res.reference_id,
                 notes="Reservation released",
@@ -674,9 +745,10 @@ async def release_reservation(
         organization_id=org_id,
         actor_user_id=tenant.user_id,
         ip_address=ip_address,
-        metadata={"sku": res.product.sku, "status": res.status},
+        metadata={"sku": res.product.sku, "status": res.status, "source_module": source_module},
     )
-    await session.commit()
+    if commit:
+        await session.commit()
     return InventoryReservationRead(
         id=res.id,
         product_id=res.product_id,

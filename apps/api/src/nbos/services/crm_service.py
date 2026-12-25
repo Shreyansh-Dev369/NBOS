@@ -27,10 +27,13 @@ from nbos.db.models import (
     CRMPipeline,
     CRMPipelineStage,
     ERPCustomer,
+    ERPProduct,
+    InventoryReservation,
     Membership,
     Project,
     Task,
     TaskLabelLink,
+    Warehouse,
 )
 from nbos.db.repository import TenantContext, TenantScopedRepository
 from nbos.schemas.crm import (
@@ -48,6 +51,7 @@ from nbos.schemas.crm import (
     CRMDealCreateProjectRequest,
     CRMDealDetailRead,
     CRMDealLinkedProjectRead,
+    CRMDealLinkedReservationRead,
     CRMDealRead,
     CRMDealUpdate,
     CRMFollowUpTaskCreate,
@@ -274,6 +278,13 @@ def _to_deal_read(d: CRMDeal) -> CRMDealRead:
         contact_id=d.contact_id,
         contact_name=contact_name,
         erp_customer_id=d.erp_customer_id,
+        product_id=d.product_id,
+        product_sku=d.product.sku if d.product else None,
+        product_name=d.product.name if d.product else None,
+        warehouse_id=d.warehouse_id,
+        warehouse_name=d.warehouse.name if d.warehouse else None,
+        product_quantity=d.product_quantity,
+        auto_reserve_on_win=bool(d.auto_reserve_on_win),
         owner_user_id=d.owner_user_id,
         owner_name=d.owner.full_name if d.owner else None,
         value_amount=d.value_amount,
@@ -355,6 +366,8 @@ async def _load_deal_row(session: AsyncSession, deal_id: uuid.UUID) -> CRMDeal:
                 selectinload(CRMDeal.stage),
                 selectinload(CRMDeal.company),
                 selectinload(CRMDeal.contact),
+                selectinload(CRMDeal.product),
+                selectinload(CRMDeal.warehouse),
                 selectinload(CRMDeal.owner),
             )
         )
@@ -508,6 +521,8 @@ async def get_company_detail(
                 selectinload(CRMDeal.stage),
                 selectinload(CRMDeal.company),
                 selectinload(CRMDeal.contact),
+                selectinload(CRMDeal.product),
+                selectinload(CRMDeal.warehouse),
                 selectinload(CRMDeal.owner),
             )
             .order_by(CRMDeal.created_at.desc())
@@ -781,6 +796,8 @@ async def get_contact_detail(
                 selectinload(CRMDeal.stage),
                 selectinload(CRMDeal.company),
                 selectinload(CRMDeal.contact),
+                selectinload(CRMDeal.product),
+                selectinload(CRMDeal.warehouse),
                 selectinload(CRMDeal.owner),
             )
             .order_by(CRMDeal.created_at.desc())
@@ -1482,6 +1499,8 @@ async def list_deals(
             selectinload(CRMDeal.stage),
             selectinload(CRMDeal.company),
             selectinload(CRMDeal.contact),
+            selectinload(CRMDeal.product),
+            selectinload(CRMDeal.warehouse),
             selectinload(CRMDeal.owner),
         )
     )
@@ -1589,6 +1608,14 @@ async def create_deal(
         company_id=payload.company_id,
         contact_id=payload.contact_id,
     )
+    await _validate_deal_inventory_fields(
+        session,
+        tenant=tenant,
+        product_id=payload.product_id,
+        warehouse_id=payload.warehouse_id,
+        product_quantity=payload.product_quantity,
+        auto_reserve_on_win=payload.auto_reserve_on_win,
+    )
 
     deal_status = "won" if stage.is_won else "lost" if stage.is_lost else "open"
     prob = (
@@ -1604,6 +1631,10 @@ async def create_deal(
         company_id=payload.company_id,
         contact_id=payload.contact_id,
         erp_customer_id=erp_customer_id,
+        product_id=payload.product_id,
+        warehouse_id=payload.warehouse_id,
+        product_quantity=payload.product_quantity,
+        auto_reserve_on_win=payload.auto_reserve_on_win,
         owner_user_id=owner_id,
         value_amount=money(payload.value_amount),
         currency=payload.currency.upper(),
@@ -1639,6 +1670,10 @@ async def create_deal(
         metadata={"value_amount": str(deal.value_amount), "stage": stage.code},
     )
     if deal_status == "won":
+        if deal.auto_reserve_on_win:
+            await _maybe_reserve_deal_stock_in_tx(
+                session, tenant=tenant, deal=deal, ip_address=ip_address
+            )
         await dispatch_workflow_event(
             session,
             organization_id=tenant.organization_id,
@@ -1657,6 +1692,276 @@ async def create_deal(
     return _to_deal_read(await _load_deal_row(session, deal.id))
 
 
+async def _validate_deal_inventory_fields(
+    session: AsyncSession,
+    *,
+    tenant: TenantContext,
+    product_id: uuid.UUID | None,
+    warehouse_id: uuid.UUID | None,
+    product_quantity: Decimal | None,
+    auto_reserve_on_win: bool,
+) -> None:
+    if product_id is not None:
+        prod = await TenantScopedRepository(session, ERPProduct).get_by_id(tenant, product_id)
+        if prod is None:
+            raise ValidationError("Product does not belong to this organization.")
+        if auto_reserve_on_win and not prod.track_inventory:
+            raise ValidationError(
+                "Selected product does not track inventory; enable inventory tracking first."
+            )
+    if warehouse_id is not None:
+        if "warehouse" not in tenant.enabled_modules:
+            raise ValidationError("Warehouse module must be enabled to link a warehouse.")
+        wh = await TenantScopedRepository(session, Warehouse).get_by_id(tenant, warehouse_id)
+        if wh is None:
+            raise ValidationError("Warehouse does not belong to this organization.")
+    if auto_reserve_on_win:
+        if product_id is None or warehouse_id is None or not product_quantity:
+            raise ValidationError(
+                "auto_reserve_on_win requires product_id, warehouse_id, "
+                "and positive product_quantity."
+            )
+        if product_quantity <= Decimal("0"):
+            raise ValidationError("product_quantity must be greater than zero.")
+        if "inventory" not in tenant.enabled_modules or "warehouse" not in tenant.enabled_modules:
+            raise ValidationError(
+                "Inventory and Warehouse modules must be enabled for automatic stock reservation."
+            )
+        if "inventory.write" not in tenant.permissions:
+            raise AuthorizationError(
+                "Enabling auto_reserve_on_win requires the inventory.write permission."
+            )
+
+
+async def _load_deal_reservation(
+    session: AsyncSession, *, org_id: uuid.UUID, deal_id: uuid.UUID
+) -> InventoryReservation | None:
+    return (
+        await session.execute(
+            select(InventoryReservation)
+            .where(
+                InventoryReservation.organization_id == org_id,
+                InventoryReservation.reference_type == "crm_deal",
+                InventoryReservation.reference_id == str(deal_id),
+            )
+            .options(
+                selectinload(InventoryReservation.product),
+                selectinload(InventoryReservation.warehouse),
+            )
+            .order_by(InventoryReservation.created_at.desc())
+            .limit(1)
+        )
+    ).scalar_one_or_none()
+
+
+async def _maybe_reserve_deal_stock_in_tx(
+    session: AsyncSession,
+    *,
+    tenant: TenantContext,
+    deal: CRMDeal,
+    ip_address: str,
+) -> InventoryReservation | None:
+    if (
+        deal.product_id is None
+        or deal.warehouse_id is None
+        or deal.product_quantity is None
+        or deal.product_quantity <= Decimal("0")
+    ):
+        return None
+    if "inventory" not in tenant.enabled_modules or "warehouse" not in tenant.enabled_modules:
+        return None
+    if "inventory.write" not in tenant.permissions:
+        raise AuthorizationError(
+            "Reserving stock from a CRM deal requires the inventory.write permission."
+        )
+    existing = await _load_deal_reservation(
+        session, org_id=tenant.organization_id, deal_id=deal.id
+    )
+    if existing is not None and existing.status in {"active", "fulfilled"}:
+        return existing
+
+    cycle = int(
+        (
+            await session.execute(
+                select(func.count(InventoryReservation.id)).where(
+                    InventoryReservation.organization_id == tenant.organization_id,
+                    InventoryReservation.reference_type == "crm_deal",
+                    InventoryReservation.reference_id == str(deal.id),
+                )
+            )
+        ).scalar_one()
+    )
+    from nbos.schemas.inventory import InventoryReservationCreate
+    from nbos.services.inventory_service import create_reservation
+
+    res_read = await create_reservation(
+        session,
+        tenant=tenant,
+        payload=InventoryReservationCreate(
+            product_id=deal.product_id,
+            warehouse_id=deal.warehouse_id,
+            quantity=deal.product_quantity,
+            reference_type="crm_deal",
+            reference_id=str(deal.id),
+            notes=f"Auto-reserved for won CRM deal: {deal.title}",
+        ),
+        ip_address=ip_address,
+        source_module="crm",
+        idempotency_key=f"crm-deal-res:{deal.id.hex}:{cycle + 1}",
+        commit=False,
+    )
+    session.add(
+        CRMInteraction(
+            organization_id=tenant.organization_id,
+            entity_type="deal",
+            entity_id=deal.id,
+            interaction_type="note",
+            subject=f"Stock reserved: {res_read.quantity} x {res_read.product_sku}",
+            body=f"Warehouse: {res_read.warehouse_name} (status: {res_read.status})",
+            actor_user_id=tenant.user_id,
+        )
+    )
+    return await _load_deal_reservation(
+        session, org_id=tenant.organization_id, deal_id=deal.id
+    )
+
+
+async def _maybe_release_deal_stock_in_tx(
+    session: AsyncSession,
+    *,
+    tenant: TenantContext,
+    deal: CRMDeal,
+    ip_address: str,
+    reason: str,
+) -> None:
+    if "inventory" not in tenant.enabled_modules:
+        return
+    existing = await _load_deal_reservation(
+        session, org_id=tenant.organization_id, deal_id=deal.id
+    )
+    if existing is None or existing.status != "active":
+        return
+    if "inventory.write" not in tenant.permissions:
+        raise AuthorizationError(
+            "Releasing reserved stock for this CRM deal requires inventory.write."
+        )
+    from nbos.services.inventory_service import release_reservation
+
+    rel = await release_reservation(
+        session,
+        tenant=tenant,
+        reservation_id=existing.id,
+        fulfill=False,
+        ip_address=ip_address,
+        source_module="crm",
+        commit=False,
+    )
+    session.add(
+        CRMInteraction(
+            organization_id=tenant.organization_id,
+            entity_type="deal",
+            entity_id=deal.id,
+            interaction_type="note",
+            subject=f"Stock reservation released: {rel.quantity} x {rel.product_sku}",
+            body=reason,
+            actor_user_id=tenant.user_id,
+        )
+    )
+
+
+async def reserve_deal_stock(
+    session: AsyncSession,
+    *,
+    tenant: TenantContext,
+    deal_id: uuid.UUID,
+    ip_address: str,
+) -> CRMDealLinkedReservationRead:
+    deal = (
+        await session.execute(
+            select(CRMDeal)
+            .where(CRMDeal.id == deal_id, CRMDeal.organization_id == tenant.organization_id)
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    if deal is None:
+        raise NotFoundError("Deal was not found.")
+    if (
+        deal.product_id is None
+        or deal.warehouse_id is None
+        or deal.product_quantity is None
+        or deal.product_quantity <= Decimal("0")
+    ):
+        raise ValidationError(
+            "Link a product, warehouse, and positive quantity on the deal before reserving stock."
+        )
+    if deal.status == "lost":
+        raise ConflictError("Cannot reserve stock for a lost deal.")
+    res = await _maybe_reserve_deal_stock_in_tx(
+        session, tenant=tenant, deal=deal, ip_address=ip_address
+    )
+    if res is None:
+        raise ConflictError("Stock reservation could not be created.")
+    await session.commit()
+    return CRMDealLinkedReservationRead(
+        id=res.id,
+        product_id=res.product_id,
+        product_sku=res.product.sku,
+        product_name=res.product.name,
+        warehouse_id=res.warehouse_id,
+        warehouse_name=res.warehouse.name,
+        quantity=res.quantity,
+        status=res.status,
+        created_at=res.created_at,
+    )
+
+
+async def release_deal_stock(
+    session: AsyncSession,
+    *,
+    tenant: TenantContext,
+    deal_id: uuid.UUID,
+    ip_address: str,
+) -> CRMDealLinkedReservationRead:
+    deal = (
+        await session.execute(
+            select(CRMDeal)
+            .where(CRMDeal.id == deal_id, CRMDeal.organization_id == tenant.organization_id)
+            .with_for_update()
+        )
+    ).scalar_one_or_none()
+    if deal is None:
+        raise NotFoundError("Deal was not found.")
+    existing = await _load_deal_reservation(
+        session, org_id=tenant.organization_id, deal_id=deal.id
+    )
+    if existing is None or existing.status != "active":
+        raise ConflictError("No active stock reservation is linked to this deal.")
+    await _maybe_release_deal_stock_in_tx(
+        session,
+        tenant=tenant,
+        deal=deal,
+        ip_address=ip_address,
+        reason="Manually released from CRM deal view.",
+    )
+    await session.commit()
+    reloaded = await _load_deal_reservation(
+        session, org_id=tenant.organization_id, deal_id=deal.id
+    )
+    if reloaded is None:
+        raise NotFoundError("Reservation was not found.")
+    return CRMDealLinkedReservationRead(
+        id=reloaded.id,
+        product_id=reloaded.product_id,
+        product_sku=reloaded.product.sku,
+        product_name=reloaded.product.name,
+        warehouse_id=reloaded.warehouse_id,
+        warehouse_name=reloaded.warehouse.name,
+        quantity=reloaded.quantity,
+        status=reloaded.status,
+        created_at=reloaded.created_at,
+    )
+
+
 async def get_deal_detail(
     session: AsyncSession, *, tenant: TenantContext, deal_id: uuid.UUID
 ) -> CRMDealDetailRead:
@@ -1668,6 +1973,8 @@ async def get_deal_detail(
                 selectinload(CRMDeal.stage),
                 selectinload(CRMDeal.company),
                 selectinload(CRMDeal.contact),
+                selectinload(CRMDeal.product),
+                selectinload(CRMDeal.warehouse),
                 selectinload(CRMDeal.owner),
             )
         )
@@ -1698,11 +2005,29 @@ async def get_deal_detail(
                 status=p0.status,
                 progress_percent=p0.progress_percent,
             )
+    linked_reservation: CRMDealLinkedReservationRead | None = None
+    if "inventory" in tenant.enabled_modules and "inventory.read" in tenant.permissions:
+        res_row = await _load_deal_reservation(
+            session, org_id=tenant.organization_id, deal_id=deal.id
+        )
+        if res_row is not None:
+            linked_reservation = CRMDealLinkedReservationRead(
+                id=res_row.id,
+                product_id=res_row.product_id,
+                product_sku=res_row.product.sku,
+                product_name=res_row.product.name,
+                warehouse_id=res_row.warehouse_id,
+                warehouse_name=res_row.warehouse.name,
+                quantity=res_row.quantity,
+                status=res_row.status,
+                created_at=res_row.created_at,
+            )
     return CRMDealDetailRead(
         **_to_deal_read(deal).model_dump(),
         interactions=interactions,
         tasks=tasks,
         linked_project=linked_project,
+        linked_reservation=linked_reservation,
     )
 
 
@@ -1719,6 +2044,7 @@ async def update_deal(
             select(CRMDeal)
             .where(CRMDeal.id == deal_id, CRMDeal.organization_id == tenant.organization_id)
             .options(selectinload(CRMDeal.stage))
+            .with_for_update()
         )
     ).scalar_one_or_none()
     if deal is None:
@@ -1774,6 +2100,48 @@ async def update_deal(
                 raise ValidationError("Customer does not belong to this organization.")
             deal.erp_customer_id = payload.erp_customer_id
 
+    fields = payload.model_fields_set
+    if any(
+        k in fields
+        for k in ("product_id", "warehouse_id", "product_quantity", "auto_reserve_on_win")
+    ):
+        new_pid = payload.product_id if "product_id" in fields else deal.product_id
+        new_wid = payload.warehouse_id if "warehouse_id" in fields else deal.warehouse_id
+        new_qty = (
+            payload.product_quantity if "product_quantity" in fields else deal.product_quantity
+        )
+        new_auto = (
+            bool(payload.auto_reserve_on_win)
+            if "auto_reserve_on_win" in fields and payload.auto_reserve_on_win is not None
+            else bool(deal.auto_reserve_on_win)
+        )
+        await _validate_deal_inventory_fields(
+            session,
+            tenant=tenant,
+            product_id=new_pid,
+            warehouse_id=new_wid,
+            product_quantity=new_qty,
+            auto_reserve_on_win=new_auto,
+        )
+        changing_allocation = (
+            new_pid != deal.product_id
+            or new_wid != deal.warehouse_id
+            or new_qty != deal.product_quantity
+        )
+        if changing_allocation and "inventory" in tenant.enabled_modules:
+            active_res = await _load_deal_reservation(
+                session, org_id=tenant.organization_id, deal_id=deal.id
+            )
+            if active_res is not None and active_res.status == "active":
+                raise ConflictError(
+                    "Release the active stock reservation before changing linked product, "
+                    "warehouse, or quantity."
+                )
+        deal.product_id = new_pid
+        deal.warehouse_id = new_wid
+        deal.product_quantity = new_qty
+        deal.auto_reserve_on_win = new_auto
+
     previous_owner = deal.owner_user_id
     if "owner_user_id" in payload.model_fields_set:
         if payload.owner_user_id is None:
@@ -1822,6 +2190,7 @@ async def update_deal(
                     "Won deals with a linked delivery project cannot move out of a won stage."
                 )
         old_stage_name = deal.stage.name
+        old_status = deal.status
         deal.stage_id = new_stage.id
         deal.pipeline_id = new_stage.pipeline_id
         if new_stage.is_won:
@@ -1838,16 +2207,35 @@ async def update_deal(
                     company_id=deal.company_id,
                     contact_id=deal.contact_id,
                 )
+            if deal.auto_reserve_on_win:
+                await _maybe_reserve_deal_stock_in_tx(
+                    session, tenant=tenant, deal=deal, ip_address=ip_address
+                )
         elif new_stage.is_lost:
             deal.status = "lost"
             deal.closed_at = datetime.now(UTC)
             if payload.probability is None:
                 deal.probability = 0
+            await _maybe_release_deal_stock_in_tx(
+                session,
+                tenant=tenant,
+                deal=deal,
+                ip_address=ip_address,
+                reason=f"Auto-released when deal moved to lost stage '{new_stage.name}'.",
+            )
         else:
             deal.status = "open"
             deal.closed_at = None
             if payload.probability is None:
                 deal.probability = _default_probability(new_stage)
+            if old_status == "won":
+                await _maybe_release_deal_stock_in_tx(
+                    session,
+                    tenant=tenant,
+                    deal=deal,
+                    ip_address=ip_address,
+                    reason=f"Auto-released when won deal moved back to '{new_stage.name}'.",
+                )
 
         session.add(
             CRMInteraction(

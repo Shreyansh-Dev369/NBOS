@@ -52,6 +52,7 @@ from nbos.services.procurement_service import (
     list_supplier_profiles,
     reconcile_supplier_invoice,
     record_goods_receipt,
+    select_quotation,
     submit_purchase_request,
     update_supplier_profile,
     upload_supplier_document,
@@ -264,6 +265,23 @@ async def create_quotation_endpoint(
 ) -> SupplierQuotationRead:
     return await create_quotation(
         session, tenant=tenant, payload=payload, ip_address=get_client_ip(request)
+    )
+
+
+@router.post("/quotations/{quotation_id}/select", response_model=SupplierQuotationRead)
+async def select_quotation_endpoint(
+    quotation_id: uuid.UUID,
+    request: Request,
+    tenant: TenantContext = Depends(
+        require_module_and_permission("procurement", "procurement.approve")
+    ),
+    session: AsyncSession = Depends(get_db_session),
+) -> SupplierQuotationRead:
+    return await select_quotation(
+        session,
+        tenant=tenant,
+        quotation_id=quotation_id,
+        ip_address=get_client_ip(request),
     )
 
 

@@ -33,6 +33,7 @@ from nbos.schemas.payroll import (
     PayrollCompensationCreate,
     PayrollCompensationRead,
     PayrollComponentCreate,
+    PayrollComponentUpdate,
     PayrollPayslipRead,
     PayrollPeriodCreate,
     PayrollRuleSetCreate,
@@ -256,6 +257,52 @@ async def create_component(
         actor_user_id=tenant.user_id,
         ip_address=ip_address,
         metadata={"code": comp.code, "kind": comp.kind},
+    )
+    await session.commit()
+    await session.refresh(comp)
+    return comp
+
+
+async def update_component(
+    session: AsyncSession,
+    *,
+    tenant: TenantContext,
+    component_id: uuid.UUID,
+    payload: PayrollComponentUpdate,
+    ip_address: str,
+) -> PayrollSalaryComponent:
+    comp = (
+        await session.execute(
+            select(PayrollSalaryComponent).where(
+                PayrollSalaryComponent.id == component_id,
+                PayrollSalaryComponent.organization_id == tenant.organization_id,
+            )
+        )
+    ).scalar_one_or_none()
+    if comp is None:
+        raise NotFoundError("Salary component was not found.")
+    fields = payload.model_fields_set
+    if "name" in fields and payload.name is not None:
+        comp.name = payload.name.strip()
+    if "kind" in fields and payload.kind is not None:
+        comp.kind = payload.kind
+    if "calc_method" in fields and payload.calc_method is not None:
+        comp.calc_method = payload.calc_method
+    if "default_amount" in fields and payload.default_amount is not None:
+        comp.default_amount = d_money(payload.default_amount)
+    if "default_percent" in fields and payload.default_percent is not None:
+        comp.default_percent = d_money(payload.default_percent)
+    if "is_active" in fields and payload.is_active is not None:
+        comp.is_active = payload.is_active
+    await record_audit_event(
+        session,
+        action="payroll.component.update",
+        entity_type="payroll_component",
+        entity_id=str(comp.id),
+        organization_id=tenant.organization_id,
+        actor_user_id=tenant.user_id,
+        ip_address=ip_address,
+        metadata={"code": comp.code, "kind": comp.kind, "is_active": comp.is_active},
     )
     await session.commit()
     await session.refresh(comp)
@@ -862,6 +909,8 @@ async def create_payroll_run(
         if comp.salary_structure is not None:
             for sitem in comp.salary_structure.items:
                 c = sitem.component
+                if not c.is_active:
+                    continue
                 comp_lines.append(
                     ComponentLine(
                         code=c.code,

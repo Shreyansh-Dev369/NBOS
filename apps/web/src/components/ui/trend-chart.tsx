@@ -204,7 +204,15 @@ export function AreaTrendChart({
                 <text
                   x={c.x}
                   y={height - 6}
-                  textAnchor="middle"
+                  textAnchor={
+                    coords.length === 1
+                      ? "middle"
+                      : idx === 0
+                        ? "start"
+                        : idx === coords.length - 1
+                          ? "end"
+                          : "middle"
+                  }
                   className="fill-[var(--nbos-ink-muted)] text-[10px]"
                   style={{ fontFamily: "var(--nbos-font-mono)" }}
                 >

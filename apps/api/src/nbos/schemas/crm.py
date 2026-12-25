@@ -204,6 +204,12 @@ class CRMDealCreate(BaseModel):
     company_id: uuid.UUID | None = None
     contact_id: uuid.UUID | None = None
     erp_customer_id: uuid.UUID | None = None
+    product_id: uuid.UUID | None = None
+    warehouse_id: uuid.UUID | None = None
+    product_quantity: Decimal | None = Field(
+        default=None, gt=Decimal("0"), max_digits=14, decimal_places=3
+    )
+    auto_reserve_on_win: bool = False
     owner_user_id: uuid.UUID | None = None
     value_amount: Decimal = Field(
         default=Decimal("0.00"), ge=Decimal("0.00"), max_digits=14, decimal_places=2
@@ -220,6 +226,12 @@ class CRMDealUpdate(BaseModel):
     company_id: uuid.UUID | None = None
     contact_id: uuid.UUID | None = None
     erp_customer_id: uuid.UUID | None = None
+    product_id: uuid.UUID | None = None
+    warehouse_id: uuid.UUID | None = None
+    product_quantity: Decimal | None = Field(
+        default=None, gt=Decimal("0"), max_digits=14, decimal_places=3
+    )
+    auto_reserve_on_win: bool | None = None
     owner_user_id: uuid.UUID | None = None
     value_amount: Decimal | None = Field(
         default=None, ge=Decimal("0.00"), max_digits=14, decimal_places=2
@@ -243,6 +255,13 @@ class CRMDealRead(BaseModel):
     contact_id: uuid.UUID | None
     contact_name: str | None
     erp_customer_id: uuid.UUID | None = None
+    product_id: uuid.UUID | None = None
+    product_sku: str | None = None
+    product_name: str | None = None
+    warehouse_id: uuid.UUID | None = None
+    warehouse_name: str | None = None
+    product_quantity: Decimal | None = None
+    auto_reserve_on_win: bool = False
     owner_user_id: uuid.UUID | None
     owner_name: str | None
     value_amount: Decimal
@@ -315,10 +334,23 @@ class CRMDealLinkedProjectRead(BaseModel):
     progress_percent: int
 
 
+class CRMDealLinkedReservationRead(BaseModel):
+    id: uuid.UUID
+    product_id: uuid.UUID
+    product_sku: str
+    product_name: str
+    warehouse_id: uuid.UUID
+    warehouse_name: str
+    quantity: Decimal
+    status: str
+    created_at: datetime
+
+
 class CRMDealDetailRead(CRMDealRead):
     interactions: list[CRMInteractionRead]
     tasks: list[TaskRead]
     linked_project: CRMDealLinkedProjectRead | None = None
+    linked_reservation: CRMDealLinkedReservationRead | None = None
 
 
 class CRMContactDetailRead(CRMContactRead):

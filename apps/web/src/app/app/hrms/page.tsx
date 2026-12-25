@@ -1,7 +1,7 @@
 "use client";
 
 import { useState, type FormEvent } from "react";
-import { Plus, RefreshCw, ShieldAlert, UserPlus } from "lucide-react";
+import { Download, FileText, Plus, RefreshCw, ShieldAlert, Upload, UserPlus } from "lucide-react";
 import {
   ModuleAccessGuard,
   formatDisplayDate,
@@ -16,7 +16,7 @@ import { MetricStrip } from "@/components/ui/metric-card";
 import { PagePanel } from "@/components/ui/page-panel";
 import { SectionTabs } from "@/components/ui/section-tabs";
 import { EmptyState, ErrorState, LoadingState } from "@/components/ui/state-view";
-import { ApiClientError, apiFetch } from "@/lib/api-client";
+import { ApiClientError, apiFetch, downloadAuthenticatedFile } from "@/lib/api-client";
 import { useAuth } from "@/lib/auth-context";
 import { useAsyncResource } from "@/lib/use-async-resource";
 
@@ -127,11 +127,38 @@ interface ApplicationRow {
   converted_employee_id: string | null;
 }
 
+interface HREmployeeDoc {
+  id: string;
+  employee_id: string;
+  title: string;
+  category: string;
+  is_confidential: boolean;
+  filename: string;
+  mime_type: string;
+  file_size_bytes: number;
+  sha256_hex: string;
+  created_at: string;
+}
+
+interface AttendanceCorrectionRow {
+  id: string;
+  employee_id: string;
+  employee_name: string;
+  attendance_date: string;
+  requested_check_in_at: string;
+  requested_check_out_at: string | null;
+  requested_break_minutes: number;
+  reason: string;
+  status: string;
+  review_notes: string;
+}
+
 interface HRBundle {
   summary: HRMSSummary | null;
   employees: HREmployee[];
   orgChart: OrgChartData;
   attendance: AttendanceRow[];
+  corrections: AttendanceCorrectionRow[];
   leaveTypes: LeaveType[];
   leaveBalances: LeaveBalance[];
   leaveRequests: LeaveReq[];
@@ -159,6 +186,24 @@ function HRMSPageInner() {
   const [empModalOpen, setEmpModalOpen] = useState(false);
   const [leaveModalOpen, setLeaveModalOpen] = useState(false);
   const [jobModalOpen, setJobModalOpen] = useState(false);
+  const [empSearch, setEmpSearch] = useState("");
+  const [docEmp, setDocEmp] = useState<HREmployee | null>(null);
+  const [empDocs, setEmpDocs] = useState<HREmployeeDoc[]>([]);
+  const [docLoading, setDocLoading] = useState(false);
+  const [docTitle, setDocTitle] = useState("");
+  const [docCategory, setDocCategory] = useState("contract");
+  const [docConfidential, setDocConfidential] = useState(false);
+  const [docFile, setDocFile] = useState<File | null>(null);
+  const [docInputKey, setDocInputKey] = useState(0);
+  const [corrModalOpen, setCorrModalOpen] = useState(false);
+  const [corrForm, setCorrForm] = useState({
+    employee_id: "",
+    attendance_date: new Date().toISOString().slice(0, 10),
+    requested_check_in_at: `${new Date().toISOString().slice(0, 10)}T09:00`,
+    requested_check_out_at: `${new Date().toISOString().slice(0, 10)}T17:30`,
+    requested_break_minutes: "30",
+    reason: "",
+  });
   const [actionError, setActionError] = useState<string | null>(null);
   const [actionMsg, setActionMsg] = useState<string | null>(null);
 
@@ -186,19 +231,37 @@ function HRMSPageInner() {
   });
 
   const canRecruit = hasPermission("hr.recruitment.read");
+  const canReadDocs = hasPermission("hr.documents.read");
+  const canWriteDocs = hasPermission("hr.documents.write");
+  const canViewSensitive = hasPermission("hr.employees.sensitive.read");
+  const canFetchCorrections =
+    hasPermission("hr.attendance.read") || hasPermission("hr.attendance.write");
 
   const { data, loading, error, reload } = useAsyncResource<HRBundle>(
     async () => {
-      const [summary, empRes, orgChart, attendance, leaveTypes, leaveBalances, leaveRequests] =
-        await Promise.all([
-          apiFetch<HRMSSummary>(`/api/v1/organizations/${orgId}/hrms/summary`),
-          apiFetch<{ items: HREmployee[] }>(`/api/v1/organizations/${orgId}/hrms/employees`),
-          apiFetch<OrgChartData>(`/api/v1/organizations/${orgId}/hrms/org-chart`),
-          apiFetch<AttendanceRow[]>(`/api/v1/organizations/${orgId}/hrms/attendance`),
-          apiFetch<LeaveType[]>(`/api/v1/organizations/${orgId}/hrms/leave/types`),
-          apiFetch<LeaveBalance[]>(`/api/v1/organizations/${orgId}/hrms/leave/balances`),
-          apiFetch<LeaveReq[]>(`/api/v1/organizations/${orgId}/hrms/leave/requests`),
-        ]);
+      const [
+        summary,
+        empRes,
+        orgChart,
+        attendance,
+        corrections,
+        leaveTypes,
+        leaveBalances,
+        leaveRequests,
+      ] = await Promise.all([
+        apiFetch<HRMSSummary>(`/api/v1/organizations/${orgId}/hrms/summary`),
+        apiFetch<{ items: HREmployee[] }>(`/api/v1/organizations/${orgId}/hrms/employees`),
+        apiFetch<OrgChartData>(`/api/v1/organizations/${orgId}/hrms/org-chart`),
+        apiFetch<AttendanceRow[]>(`/api/v1/organizations/${orgId}/hrms/attendance`),
+        canFetchCorrections
+          ? apiFetch<AttendanceCorrectionRow[]>(
+              `/api/v1/organizations/${orgId}/hrms/attendance/corrections`
+            )
+          : Promise.resolve([]),
+        apiFetch<LeaveType[]>(`/api/v1/organizations/${orgId}/hrms/leave/types`),
+        apiFetch<LeaveBalance[]>(`/api/v1/organizations/${orgId}/hrms/leave/balances`),
+        apiFetch<LeaveReq[]>(`/api/v1/organizations/${orgId}/hrms/leave/requests`),
+      ]);
       let jobs: JobOpening[] = [];
       let applications: ApplicationRow[] = [];
       if (canRecruit) {
@@ -212,6 +275,7 @@ function HRMSPageInner() {
         employees: empRes.items,
         orgChart,
         attendance,
+        corrections,
         leaveTypes,
         leaveBalances,
         leaveRequests,
@@ -224,6 +288,7 @@ function HRMSPageInner() {
       employees: [],
       orgChart: { departments: [], employees: [] },
       attendance: [],
+      corrections: [],
       leaveTypes: [],
       leaveBalances: [],
       leaveRequests: [],
@@ -231,7 +296,7 @@ function HRMSPageInner() {
       applications: [],
     },
     Boolean(orgId),
-    [orgId, canRecruit]
+    [orgId, canRecruit, canFetchCorrections]
   );
 
   const handleCreateEmployee = async (e: FormEvent) => {
@@ -350,6 +415,120 @@ function HRMSPageInner() {
     }
   };
 
+  const openEmployeeDocs = async (emp: HREmployee) => {
+    if (!orgId) return;
+    setDocEmp(emp);
+    setDocConfidential(canViewSensitive);
+    setDocLoading(true);
+    setActionError(null);
+    try {
+      const docs = await apiFetch<HREmployeeDoc[]>(
+        `/api/v1/organizations/${orgId}/hrms/employees/${emp.id}/documents`
+      );
+      setEmpDocs(docs);
+    } catch (err) {
+      setEmpDocs([]);
+      setActionError(err instanceof ApiClientError ? err.message : "Failed to load employee documents.");
+    } finally {
+      setDocLoading(false);
+    }
+  };
+
+  const handleUploadEmployeeDoc = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!orgId || !docEmp || !docFile) return;
+    setActionError(null);
+    try {
+      const fd = new FormData();
+      fd.append("file", docFile);
+      fd.append("title", docTitle || docFile.name);
+      fd.append("category", docCategory);
+      fd.append("is_confidential", docConfidential ? "true" : "false");
+      await apiFetch(`/api/v1/organizations/${orgId}/hrms/employees/${docEmp.id}/documents`, {
+        method: "POST",
+        body: fd,
+      });
+      setDocTitle("");
+      setDocFile(null);
+      setDocInputKey((k) => k + 1);
+      setActionMsg("Employee document uploaded securely.");
+      await openEmployeeDocs(docEmp);
+    } catch (err) {
+      setActionError(err instanceof ApiClientError ? err.message : "Document upload failed.");
+    }
+  };
+
+  const handleDownloadEmployeeDoc = async (doc: HREmployeeDoc) => {
+    if (!orgId) return;
+    setActionError(null);
+    try {
+      await downloadAuthenticatedFile(
+        `/api/v1/organizations/${orgId}/hrms/documents/${doc.id}/download`,
+        doc.filename
+      );
+    } catch (err) {
+      setActionError(err instanceof ApiClientError ? err.message : "Download denied or failed.");
+    }
+  };
+
+  const handleSubmitCorrection = async (e: FormEvent) => {
+    e.preventDefault();
+    if (!orgId) return;
+    setActionError(null);
+    try {
+      const ciIso = new Date(corrForm.requested_check_in_at).toISOString();
+      const coIso = corrForm.requested_check_out_at
+        ? new Date(corrForm.requested_check_out_at).toISOString()
+        : null;
+      await apiFetch(`/api/v1/organizations/${orgId}/hrms/attendance/corrections`, {
+        method: "POST",
+        body: JSON.stringify({
+          employee_id: corrForm.employee_id || null,
+          attendance_date: corrForm.attendance_date,
+          requested_check_in_at: ciIso,
+          requested_check_out_at: coIso,
+          requested_break_minutes: Number(corrForm.requested_break_minutes) || 0,
+          reason: corrForm.reason,
+        }),
+      });
+      setCorrModalOpen(false);
+      setCorrForm({ ...corrForm, reason: "" });
+      setActionMsg("Attendance correction submitted for manager review.");
+      reload();
+    } catch (err) {
+      setActionError(err instanceof ApiClientError ? err.message : "Correction request failed.");
+    }
+  };
+
+  const handleDecideCorrection = async (id: string, decision: "approve" | "reject") => {
+    if (!orgId) return;
+    setActionError(null);
+    try {
+      await apiFetch(`/api/v1/organizations/${orgId}/hrms/attendance/corrections/${id}/review`, {
+        method: "POST",
+        body: JSON.stringify({
+          decision,
+          review_notes: decision === "approve" ? "Approved via HRMS console" : "Needs clarification",
+        }),
+      });
+      setActionMsg(`Attendance correction ${decision}d.`);
+      reload();
+    } catch (err) {
+      setActionError(err instanceof ApiClientError ? err.message : "Correction decision failed.");
+    }
+  };
+
+  const filteredEmployees = data.employees.filter((e) => {
+    const q = empSearch.trim().toLowerCase();
+    if (!q) return true;
+    return (
+      e.employee_code.toLowerCase().includes(q) ||
+      e.full_name.toLowerCase().includes(q) ||
+      e.work_email.toLowerCase().includes(q) ||
+      (e.department_name ?? "").toLowerCase().includes(q)
+    );
+  });
+
   return (
     <AppShell
       title="Human Resource Management"
@@ -419,12 +598,24 @@ function HRMSPageInner() {
             />
 
             {tab === "employees" && (
-              <PagePanel title="Employee Directory" padded={false}>
-                {data.employees.length === 0 ? (
+              <PagePanel
+                title="Employee Directory"
+                action={
+                  <Input
+                    aria-label="Filter employees"
+                    placeholder="Search code, name, dept..."
+                    value={empSearch}
+                    onChange={(e) => setEmpSearch(e.target.value)}
+                    className="h-8 w-56 text-xs"
+                  />
+                }
+                padded={false}
+              >
+                {filteredEmployees.length === 0 ? (
                   <div className="p-6">
                     <EmptyState
-                      title="No employees yet"
-                      description="Create an employee profile or convert a hired candidate from Recruitment."
+                      title="No employees found"
+                      description="Create an employee profile, clear your search filter, or convert a hired candidate."
                     />
                   </div>
                 ) : (
@@ -439,10 +630,11 @@ function HRMSPageInner() {
                           <th className="px-4 py-3">Status</th>
                           <th className="px-4 py-3">Joined</th>
                           <th className="px-4 py-3">PII Access</th>
+                          <th className="px-4 py-3">Documents</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-[var(--nbos-border-subtle)]">
-                        {data.employees.map((e) => (
+                        {filteredEmployees.map((e) => (
                           <tr key={e.id} className="hover:bg-[var(--nbos-hover-bg)]">
                             <td className="nbos-mono px-4 py-3 font-medium">{e.employee_code}</td>
                             <td className="px-4 py-3">
@@ -470,6 +662,20 @@ function HRMSPageInner() {
                                   <ShieldAlert className="h-3 w-3" aria-hidden="true" />
                                   Redacted
                                 </span>
+                              )}
+                            </td>
+                            <td className="px-4 py-3">
+                              {canReadDocs ? (
+                                <Button
+                                  size="sm"
+                                  variant="secondary"
+                                  onClick={() => void openEmployeeDocs(e)}
+                                >
+                                  <FileText className="h-3 w-3" aria-hidden="true" />
+                                  Docs
+                                </Button>
+                              ) : (
+                                <span className="text-[var(--nbos-ink-muted)]">—</span>
                               )}
                             </td>
                           </tr>
@@ -529,25 +735,34 @@ function HRMSPageInner() {
             )}
 
             {tab === "attendance" && (
+              <div className="space-y-4">
               <PagePanel
                 title="Attendance Logs"
                 subtitle="Timezone-explicit manual web attendance tracking."
                 action={
-                  (() => {
-                    const firstEmp = data.employees[0];
-                    if (!hasPermission("hr.attendance.approve") || !firstEmp) {
-                      return undefined;
-                    }
-                    return (
-                      <Button
-                        size="sm"
-                        variant="secondary"
-                        onClick={() => void handleCheckIn(firstEmp.id)}
-                      >
-                        Quick Check-In ({firstEmp.employee_code})
+                  <div className="flex flex-wrap gap-2">
+                    {hasPermission("hr.attendance.write") && (
+                      <Button size="sm" onClick={() => setCorrModalOpen(true)}>
+                        <Plus className="h-3.5 w-3.5" aria-hidden="true" />
+                        Request Correction
                       </Button>
-                    );
-                  })()
+                    )}
+                    {(() => {
+                      const firstEmp = data.employees[0];
+                      if (!hasPermission("hr.attendance.approve") || !firstEmp) {
+                        return null;
+                      }
+                      return (
+                        <Button
+                          size="sm"
+                          variant="secondary"
+                          onClick={() => void handleCheckIn(firstEmp.id)}
+                        >
+                          Quick Check-In ({firstEmp.employee_code})
+                        </Button>
+                      );
+                    })()}
+                  </div>
                 }
                 padded={false}
               >
@@ -586,6 +801,68 @@ function HRMSPageInner() {
                   </div>
                 )}
               </PagePanel>
+
+              <PagePanel title="Attendance Corrections" subtitle="Manager-reviewed adjustment requests." padded={false}>
+                {data.corrections.length === 0 ? (
+                  <div className="p-6">
+                    <EmptyState
+                      title="No correction requests"
+                      description="Employees can request time corrections for missed check-ins or break updates."
+                    />
+                  </div>
+                ) : (
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-[var(--nbos-border-subtle)] bg-[var(--nbos-surface-2)] text-[11px] uppercase tracking-[0.04em] text-[var(--nbos-ink-muted)]">
+                        <tr>
+                          <th className="px-4 py-3">Employee</th>
+                          <th className="px-4 py-3">Date</th>
+                          <th className="px-4 py-3">Break (m)</th>
+                          <th className="px-4 py-3">Reason</th>
+                          <th className="px-4 py-3">Status</th>
+                          <th className="px-4 py-3">Action</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-[var(--nbos-border-subtle)]">
+                        {data.corrections.map((c) => (
+                          <tr key={c.id}>
+                            <td className="px-4 py-3 font-medium">{c.employee_name}</td>
+                            <td className="nbos-mono px-4 py-3">{c.attendance_date}</td>
+                            <td className="nbos-num px-4 py-3">{c.requested_break_minutes}</td>
+                            <td className="px-4 py-3">{c.reason}</td>
+                            <td className="px-4 py-3">
+                              <Badge tone={getStatusBadgeTone(c.status)}>{c.status}</Badge>
+                            </td>
+                            <td className="px-4 py-3">
+                              {c.status === "pending" && hasPermission("hr.attendance.approve") ? (
+                                <div className="flex gap-1.5">
+                                  <Button
+                                    size="sm"
+                                    variant="secondary"
+                                    onClick={() => void handleDecideCorrection(c.id, "approve")}
+                                  >
+                                    Approve
+                                  </Button>
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => void handleDecideCorrection(c.id, "reject")}
+                                  >
+                                    Reject
+                                  </Button>
+                                </div>
+                              ) : (
+                                <span className="text-[var(--nbos-ink-muted)]">{c.review_notes || "—"}</span>
+                              )}
+                            </td>
+                          </tr>
+                        ))}
+                      </tbody>
+                    </table>
+                  </div>
+                )}
+              </PagePanel>
+              </div>
             )}
 
             {tab === "leave" && (
@@ -930,6 +1207,181 @@ function HRMSPageInner() {
               Cancel
             </Button>
             <Button type="submit">Submit Request</Button>
+          </div>
+        </form>
+      </Dialog>
+
+      <Dialog
+        open={docEmp !== null}
+        title={docEmp ? `Employee Documents — ${docEmp.employee_code} (${docEmp.full_name})` : ""}
+        size="lg"
+        onClose={() => setDocEmp(null)}
+      >
+        {docEmp && (
+          <div className="space-y-4 text-xs">
+            {docLoading ? (
+              <LoadingState label="Loading documents..." />
+            ) : empDocs.length === 0 ? (
+              <EmptyState title="No documents uploaded" description="Upload contracts, IDs, or onboarding letters below (max 5 MB)." />
+            ) : (
+              <div className="space-y-2">
+                {empDocs.map((d) => (
+                  <div
+                    key={d.id}
+                    className="flex flex-wrap items-center justify-between gap-2 rounded-[var(--nbos-radius-sm)] border border-[var(--nbos-border-subtle)] p-3"
+                  >
+                    <div>
+                      <p className="font-semibold">
+                        {d.title}{" "}
+                        {d.is_confidential && <Badge tone="warning">Confidential</Badge>}
+                      </p>
+                      <p className="nbos-mono text-[11px] text-[var(--nbos-ink-muted)]">
+                        {d.filename} · {d.category} · {(d.file_size_bytes / 1024).toFixed(1)} KB
+                      </p>
+                    </div>
+                    <Button size="sm" variant="secondary" onClick={() => void handleDownloadEmployeeDoc(d)}>
+                      <Download className="h-3 w-3" aria-hidden="true" />
+                      Download
+                    </Button>
+                  </div>
+                ))}
+              </div>
+            )}
+
+            {canWriteDocs && (
+              <form
+                onSubmit={(e) => void handleUploadEmployeeDoc(e)}
+                className="space-y-3 border-t border-[var(--nbos-border-subtle)] pt-4"
+              >
+                <p className="font-semibold">Upload Document</p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <FormField label="Title" required>
+                    <Input
+                      required
+                      value={docTitle}
+                      onChange={(e) => setDocTitle(e.target.value)}
+                      placeholder="Signed Offer Letter"
+                    />
+                  </FormField>
+                  <FormField label="Category">
+                    <Select value={docCategory} onChange={(e) => setDocCategory(e.target.value)}>
+                      <option value="contract">Contract</option>
+                      <option value="id_proof">ID Proof</option>
+                      <option value="policy">Policy Ack</option>
+                      <option value="general">General</option>
+                    </Select>
+                  </FormField>
+                </div>
+                <FormField label="File (.pdf, .txt, .md, .csv, .png, .jpg, .docx, .xlsx; max 5 MB)" required>
+                  <input
+                    key={docInputKey}
+                    type="file"
+                    required
+                    onChange={(e) => setDocFile(e.target.files?.[0] ?? null)}
+                    className="block w-full text-xs text-[var(--nbos-ink-secondary)]"
+                  />
+                </FormField>
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  {canViewSensitive ? (
+                    <label className="flex cursor-pointer items-center gap-1.5 text-xs">
+                      <input
+                        type="checkbox"
+                        checked={docConfidential}
+                        onChange={(e) => setDocConfidential(e.target.checked)}
+                      />
+                      Mark confidential (requires hr.employees.sensitive.read)
+                    </label>
+                  ) : (
+                    <span className="text-[11px] text-[var(--nbos-ink-muted)]">
+                      Uploaded as standard non-confidential document
+                    </span>
+                  )}
+                  <Button type="submit" size="sm" disabled={!docFile}>
+                    <Upload className="h-3.5 w-3.5" aria-hidden="true" />
+                    Upload
+                  </Button>
+                </div>
+              </form>
+            )}
+          </div>
+        )}
+      </Dialog>
+
+      <Dialog
+        open={corrModalOpen}
+        title="Request Attendance Correction"
+        onClose={() => setCorrModalOpen(false)}
+      >
+        <form onSubmit={(e) => void handleSubmitCorrection(e)} className="space-y-4">
+          <FormField label="Employee">
+            <Select
+              value={corrForm.employee_id}
+              onChange={(e) => setCorrForm({ ...corrForm, employee_id: e.target.value })}
+            >
+              <option value="">Linked self profile (default)</option>
+              {data.employees.map((em) => (
+                <option key={em.id} value={em.id}>
+                  {em.employee_code} — {em.full_name}
+                </option>
+              ))}
+            </Select>
+          </FormField>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <FormField label="Attendance Date" required>
+              <Input
+                type="date"
+                required
+                value={corrForm.attendance_date}
+                onChange={(e) => setCorrForm({ ...corrForm, attendance_date: e.target.value })}
+              />
+            </FormField>
+            <FormField label="Break Minutes">
+              <Input
+                type="number"
+                min={0}
+                max={600}
+                value={corrForm.requested_break_minutes}
+                onChange={(e) =>
+                  setCorrForm({ ...corrForm, requested_break_minutes: e.target.value })
+                }
+              />
+            </FormField>
+          </div>
+          <div className="grid gap-3 sm:grid-cols-2">
+            <FormField label="Requested Check-In" required>
+              <Input
+                type="datetime-local"
+                required
+                value={corrForm.requested_check_in_at}
+                onChange={(e) =>
+                  setCorrForm({ ...corrForm, requested_check_in_at: e.target.value })
+                }
+              />
+            </FormField>
+            <FormField label="Requested Check-Out">
+              <Input
+                type="datetime-local"
+                value={corrForm.requested_check_out_at}
+                onChange={(e) =>
+                  setCorrForm({ ...corrForm, requested_check_out_at: e.target.value })
+                }
+              />
+            </FormField>
+          </div>
+          <FormField label="Reason" required>
+            <Textarea
+              required
+              minLength={4}
+              placeholder="Explain the missed check-in or time correction..."
+              value={corrForm.reason}
+              onChange={(e) => setCorrForm({ ...corrForm, reason: e.target.value })}
+            />
+          </FormField>
+          <div className="flex justify-end gap-2 pt-2">
+            <Button type="button" variant="ghost" onClick={() => setCorrModalOpen(false)}>
+              Cancel
+            </Button>
+            <Button type="submit">Submit Correction</Button>
           </div>
         </form>
       </Dialog>
